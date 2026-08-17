@@ -1,0 +1,71 @@
+<svg viewBox="0 0 680 372" width="100%" role="img" xmlns="http://www.w3.org/2000/svg" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif">
+<title>嵌入式部署 vs 独立服务进程</title>
+<desc>对比引擎作为库嵌入主进程与作为独立服务进程两种部署形态</desc>
+
+<rect x="40" y="40" width="290" height="308" rx="16" fill="#FFFFFF" stroke="#D3D1C7" stroke-width="0.5"/>
+<circle cx="58" cy="66" r="4" fill="#185FA5"/>
+<text x="70" y="66" font-size="14" font-weight="500" fill="#2C2C2A" dominant-baseline="central">嵌入式 · 单进程</text>
+<rect x="248" y="53" width="76" height="24" rx="12" fill="#E1F5EE" stroke="#0F6E56" stroke-width="0.5"/>
+<text x="286" y="66" text-anchor="middle" font-size="11" fill="#0F6E56" dominant-baseline="central">本项目采用</text>
+
+<rect x="54" y="88" width="262" height="224" rx="12" fill="#E6F1FB" stroke="#85B7EB" stroke-width="0.5" stroke-dasharray="5 4"/>
+<g>
+<rect x="66" y="99" width="3" height="13" rx="1.5" fill="#378ADD"><animate attributeName="opacity" values="0.35;1;0.35" dur="1.1s" repeatCount="indefinite" begin="0s"/></rect>
+<rect x="72" y="99" width="3" height="13" rx="1.5" fill="#378ADD"><animate attributeName="opacity" values="0.35;1;0.35" dur="1.1s" repeatCount="indefinite" begin="0.1s"/></rect>
+<rect x="78" y="99" width="3" height="13" rx="1.5" fill="#378ADD"><animate attributeName="opacity" values="0.35;1;0.35" dur="1.1s" repeatCount="indefinite" begin="0.2s"/></rect>
+<rect x="84" y="99" width="3" height="13" rx="1.5" fill="#378ADD"><animate attributeName="opacity" values="0.35;1;0.35" dur="1.1s" repeatCount="indefinite" begin="0.3s"/></rect>
+<rect x="90" y="99" width="3" height="13" rx="1.5" fill="#378ADD"><animate attributeName="opacity" values="0.35;1;0.35" dur="1.1s" repeatCount="indefinite" begin="0.4s"/></rect>
+<text x="100" y="106" font-size="12" fill="#0C447C" dominant-baseline="central">进程边界 · 共享同一内存空间</text>
+</g>
+
+<rect x="68" y="120" width="234" height="48" rx="10" fill="#FFFFFF" stroke="#B5D4F4" stroke-width="0.5"/>
+<text x="82" y="137" font-size="13" font-weight="500" fill="#0C447C" dominant-baseline="central">主循环 · 调度中枢</text>
+<text x="82" y="155" font-size="12" fill="#185FA5" dominant-baseline="central">音频采集 · 唤醒 · 转写编排</text>
+
+<circle cx="76" cy="180" r="2.5" fill="#378ADD"/>
+<text x="86" y="180" font-size="11" fill="#185FA5" dominant-baseline="central">函数调用 · 毫秒级</text>
+
+<rect x="68" y="190" width="234" height="48" rx="10" fill="#FFFFFF" stroke="#B5D4F4" stroke-width="0.5"/>
+<text x="82" y="207" font-size="13" font-weight="500" fill="#0C447C" dominant-baseline="central">sherpa-onnx 引擎库</text>
+<text x="82" y="225" font-size="12" fill="#185FA5" dominant-baseline="central">import 进主程序 · KWS/ASR</text>
+
+<circle cx="76" cy="250" r="2.5" fill="#378ADD"/>
+<text x="86" y="250" font-size="11" fill="#185FA5" dominant-baseline="central">后台线程 · 随进程存活</text>
+
+<rect x="68" y="260" width="234" height="42" rx="10" fill="#FFFFFF" stroke="#B5D4F4" stroke-width="0.5"/>
+<text x="82" y="274" font-size="13" font-weight="500" fill="#0C447C" dominant-baseline="central">FastAPI Web 服务</text>
+<text x="82" y="290" font-size="12" fill="#185FA5" dominant-baseline="central">uvicorn 线程 · 端口 19531</text>
+
+<text x="56" y="330" font-size="11.5" fill="#888780" dominant-baseline="central">部署：一个进程拉起全链路</text>
+<text x="330" y="330" text-anchor="end" font-size="11.5" font-weight="500" fill="#0F6E56" dominant-baseline="central">同生共死 · 故障可感知</text>
+
+<rect x="350" y="40" width="290" height="308" rx="16" fill="#FFFFFF" stroke="#D3D1C7" stroke-width="0.5"/>
+<circle cx="368" cy="66" r="4" fill="#BA7517"/>
+<text x="380" y="66" font-size="14" font-weight="500" fill="#2C2C2A" dominant-baseline="central">独立服务 · 多进程</text>
+<rect x="556" y="53" width="78" height="24" rx="12" fill="#FAEEDA" stroke="#BA7517" stroke-width="0.5"/>
+<text x="595" y="66" text-anchor="middle" font-size="11" fill="#854F0B" dominant-baseline="central">vLLM / Redis 类</text>
+
+<rect x="364" y="88" width="262" height="224" rx="12" fill="#FAEEDA" stroke="#EF9F27" stroke-width="0.5" stroke-dasharray="5 4"/>
+<rect x="366" y="96" width="54" height="20" rx="6" fill="#FFFFFF" stroke="#FAC775" stroke-width="0.5"/>
+<text x="393" y="106" text-anchor="middle" font-size="11" fill="#854F0B" dominant-baseline="central">进程 A</text>
+<text x="430" y="106" font-size="12" fill="#633806" dominant-baseline="central">独立边界 · 各自内存</text>
+
+<rect x="378" y="120" width="234" height="48" rx="10" fill="#FFFFFF" stroke="#FAC775" stroke-width="0.5"/>
+<text x="392" y="137" font-size="13" font-weight="500" fill="#633806" dominant-baseline="central">你的程序 · 业务逻辑</text>
+<text x="392" y="155" font-size="12" fill="#854F0B" dominant-baseline="central">调度 · 数据处理 · 发起请求</text>
+
+<circle cx="386" cy="180" r="2.5" fill="#BA7517"/>
+<text x="396" y="180" font-size="11" fill="#854F0B" dominant-baseline="central">HTTP / RPC 请求</text>
+<circle cx="386" cy="174" r="3.5" fill="#EF9F27"><animate attributeName="cy" values="172;188" dur="1.3s" repeatCount="indefinite"/><animate attributeName="opacity" values="1;0" dur="1.3s" repeatCount="indefinite"/></circle>
+
+<rect x="378" y="190" width="234" height="48" rx="10" fill="#FFFFFF" stroke="#FAC775" stroke-width="0.5"/>
+<text x="392" y="207" font-size="13" font-weight="500" fill="#633806" dominant-baseline="central">独立引擎服务</text>
+<text x="392" y="225" font-size="12" fill="#854F0B" dominant-baseline="central">如 vLLM · 单独启动常驻端口</text>
+
+<rect x="366" y="252" width="54" height="20" rx="6" fill="#FFFFFF" stroke="#FAC775" stroke-width="0.5"/>
+<text x="393" y="262" text-anchor="middle" font-size="11" fill="#854F0B" dominant-baseline="central">进程 B</text>
+<text x="430" y="262" font-size="11" fill="#633806" dominant-baseline="central">崩溃互不可知</text>
+
+<text x="366" y="330" font-size="11.5" fill="#888780" dominant-baseline="central">部署：多进程分别编排</text>
+<text x="640" y="330" text-anchor="end" font-size="11.5" font-weight="500" fill="#854F0B" dominant-baseline="central">独立生命周期 · 需监控</text>
+</svg>
