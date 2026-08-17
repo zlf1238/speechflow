@@ -47,3 +47,6 @@ models/punct-zh/
 .codebuddy/
 docs/.obsidian/
 docs/.smart-env/
+
+# Exclude docs folder from Git commits
+docs/
