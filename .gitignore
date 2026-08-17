@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+.venv-linux/
+.venv-windows/
+
+# IDE / editor
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Runtime data / generated files
+logs/
+uploads/
+*.tmp
+*.log
+
+# Frontend dependencies and build output
+web/frontend/node_modules/
+web/frontend/dist/
+
+# Optional local env files
+.env
+.env.*
+
+# Test temp files
+models/kw_test_tmp.txt
+
+# Large downloaded model binaries (keep only placeholder and keyword config)
+models/asr-zipformer-zh-int8/
+models/kws-zipformer-zh-en/
+models/punct-zh/
+!models/.gitkeep
+!models/keywords.txt
+
+# Local AI assistant / editor workspace data (not project source)
+.workbuddy/
+.codebuddy/
+docs/.obsidian/
+docs/.smart-env/

@@ -1,0 +1,184 @@
+/* ============ 设计令牌（仅深色主题） ============ */
+:root {
+  --accent: #22d3ee;
+  --accent-2: #818cf8;
+  --accent-grad: linear-gradient(135deg, #22d3ee, #818cf8);
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #f87171;
+
+  --bg: #0b0d12;
+  --bg-soft: #0f1218;
+  --surface: #14171f;
+  --surface-2: #1a1e28;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #e6e8ee;
+  --text-2: #aab0bf;
+  --text-3: #6b7280;
+  --shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+  --wave: rgba(34, 211, 238, 0.55);
+
+  --radius: 14px;
+  --radius-sm: 10px;
+  --gap: 16px;
+  --sidebar-w: 232px;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, system-ui,
+    'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ============ 共享基础类 ============ */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  box-shadow: var(--shadow);
+}
+.card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.card-title .link {
+  font-size: 11px;
+  color: var(--accent);
+  cursor: pointer;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.btn {
+  padding: 8px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s;
+}
+.btn.primary {
+  background: var(--accent-grad);
+  color: #06121a;
+}
+.btn.primary:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+.btn.ghost {
+  background: var(--surface);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+.btn.ghost:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 14px;
+  border-radius: 20px;
+  font-size: 12.5px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+}
+.pill .d {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.pill.run {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 12%, transparent);
+  border-color: color-mix(in srgb, var(--ok) 30%, transparent);
+}
+.pill.run .d {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+.pill.live {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.pill.live .d {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  animation: blink 1.2s infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+.empty {
+  text-align: center;
+  color: var(--text-3);
+  padding: 30px;
+  font-size: 13px;
+}
+
+/* 1920+ 适配：内容区内层限宽居中，避免超宽拉伸与网格过碎 */
+.content > * {
+  width: 100%;
+  max-width: 1520px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+@media (max-width: 920px) {
+  .grid-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .two-col {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 大屏（≥1600）增加左右留白，让 1520 内容区居中更舒适 */
+@media (min-width: 1600px) {
+  .content {
+    padding-left: 44px;
+    padding-right: 44px;
+  }
+}

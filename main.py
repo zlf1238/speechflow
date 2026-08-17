@@ -1,0 +1,528 @@
+"""speechflow 主入口
+
+7×24 小时监听麦克风，检测唤醒词后进行语音转文字。
+
+运行方式：
+  python main.py
+
+注册为 Windows 服务（使用 NSSM）：
+  nssm install speechflow "python main.py"
+"""
+
+import logging
+import queue
+import signal
+import sys
+import time
+from collections import deque
+from pathlib import Path
+from typing import Optional, Any
+
+import numpy as np
+
+ROOT_DIR = Path(__file__).resolve().parent
+
+from audio.capture import AudioCapture, AudioCaptureError
+from utils.config import load_config
+from utils.ipc import IPCServer
+from utils.logger import setup_logger
+from wakeword.detector import WakeWordDetector, WakeWordDetectorError
+
+logger = logging.getLogger("wakeflow.main")
+
+# ── 监听状态指示相关常量（承接需求 §2.6，固化到代码）──
+SILENCE_FALLBACK_SECONDS = 2.0     # 静音回落阈值：连续静音 ≥ 2s 回落 idle
+LISTENING_MIN_DISPLAY_SECONDS = 0.8  # 聆听中最短展示 0.8s，避免鬼影闪烁
+
+# 静音判定阈值（轻量能量检测，不引入 VAD 模型）
+# int16 RMS 低于此值视为静音帧
+VOICE_RMS_THRESHOLD = 200.0
+
+
+class WakeFlowListener:
+    """唤醒词监听器主控制器
+
+    协调音频捕获、唤醒词检测、ASR 引擎等模块，sherpa-onnx 统一技术栈。
+    监听状态指示：idle / listening，由主循环驱动 state_changed 广播。
+    """
+
+    def __init__(self, config_path: Optional[str] = None):
+        # 默认使用项目根目录下的 config.yaml，避免工作目录不同导致找不到配置
+        self._config_path = config_path or str(ROOT_DIR / "config.yaml")
+        self.config = load_config(self._config_path)
+        self.logger = setup_logger(self.config)
+        self._running = False
+        self._is_processing = False  # 是否正在处理唤醒后流程
+        self._detection_history: list[dict] = []  # 检测历史记录
+        self._last_detection = None  # 最近一次检测
+
+        # ── 监听状态指示 ──
+        self._listen_state = "idle"           # idle / listening
+        self._listening_start_time: Optional[float] = None  # 进入 listening 的时间戳
+        self._silence_start_time: Optional[float] = None    # 静音开始的时间戳
+        self._asr_stream = None               # 实时转写 stream（listening 期间存在）
+
+        # 音频帧队列（音频捕获回调 → 主循环）
+        self._frame_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=100)
+
+        # 音频缓冲区（deque，固定最大长度 ≈ pre_trigger_seconds 秒）
+        buffer_seconds = self.config["buffer"]["pre_trigger_seconds"]
+        samples_per_frame = int(self.config["audio"]["sample_rate"] * 0.08)
+        buffer_frames = int(buffer_seconds * 16000 / samples_per_frame)
+        self._audio_buffer: deque[np.ndarray] = deque(maxlen=buffer_frames)
+
+        # 各模块实例
+        self._capture: Optional[AudioCapture] = None
+        self._detector: Optional[WakeWordDetector] = None
+        self._ipc: Optional[IPCServer] = None
+        self._asr: Optional[Any] = None  # OfflineASR 实例
+
+    def start(self):
+        """启动所有模块，进入主循环"""
+        logger.info("=" * 50)
+        logger.info("speechflow 启动中...")
+        logger.info("=" * 50)
+
+        # ── 初始化 ASR 引擎（主流程保护：失败不崩程序）──
+        self._init_asr()
+
+        # ── 初始化 uploads 清理任务 ──
+        self._init_uploads_cleanup()
+
+        # 启动 Web 管理后台（注入 asr 参数）
+        try:
+            web_port = self.config.get("ipc", {}).get("port", 19530) + 1
+            from web.server import WebServer
+            web_server = WebServer(self, asr=self._asr, ipc=self._ipc, port=web_port)
+            web_server.start()
+            self._web_server = web_server
+            logger.info("Web 管理后台: http://127.0.0.1:%d", web_port)
+        except Exception as e:
+            logger.warning("Web 管理后台启动失败: %s", e)
+
+        try:
+            self._init_modules()
+        except Exception as e:
+            logger.critical("初始化失败: %s", e, exc_info=True)
+            sys.exit(1)
+
+        self._running = True
+        logger.info("监听已启动，等待唤醒词...")
+
+        # 注册信号处理
+        signal.signal(signal.SIGINT, self._signal_handler)
+        signal.signal(signal.SIGTERM, self._signal_handler)
+
+        # 主循环
+        self._main_loop()
+
+    def _init_asr(self):
+        """初始化 ASR 引擎（主流程保护：失败仅记日志，asr=None 不崩程序）"""
+        try:
+            from asr.engine import ASREngine
+            from asr.offline import OfflineASR
+
+            cfg_asr = self.config.get("sherpa", {}).get("asr", {})
+            model_dir = cfg_asr.get("streaming_model_dir", "models/asr-zipformer-zh-int8")
+            endpoint_config = self.config.get("sherpa", {}).get("endpoint", {})
+            # 标点模型路径：配置可选，缺省由 ASREngine 使用默认路径并自动降级
+            punct_model_path = cfg_asr.get("punctuation_model")
+            # 热词偏置分数：用于同音字纠错（如 小新 vs 小心），缺省 2.0
+            hotwords_score = float(cfg_asr.get("hotwords_score", 2.0))
+
+            engine = ASREngine(
+                model_dir=model_dir,
+                endpoint_config=endpoint_config,
+                punct_model_path=punct_model_path,
+                hotwords_score=hotwords_score,
+            )
+            self._asr = OfflineASR(engine)
+            logger.info("ASR 引擎初始化成功")
+        except Exception as e:
+            logger.warning("ASR 引擎初始化失败（7×24 主链路优先，唤醒检测不受影响）: %s", e)
+            self._asr = None
+
+    def _init_uploads_cleanup(self):
+        """初始化 uploads/ 清理任务：启动扫描 + 每日定时"""
+        try:
+            from asr.engine import init_uploads_cleanup
+            init_uploads_cleanup()
+        except Exception as e:
+            logger.warning("uploads 清理任务初始化失败: %s", e)
+
+    def stop(self):
+        """优雅停止所有模块"""
+        logger.info("正在停止...")
+        self._running = False
+
+        if self._capture:
+            self._capture.stop()
+        if self._ipc:
+            self._ipc.stop()
+
+        logger.info("speechflow 已停止")
+
+    def stop_capture(self):
+        """暂停音频捕获（用于训练时释放麦克风）"""
+        if self._capture:
+            self._capture.stop()
+            logger.info("音频捕获已暂停")
+
+    def start_capture(self):
+        """恢复音频捕获（训练完成后重新启动）"""
+        if self._capture:
+            self._capture.start()
+            logger.info("音频捕获已恢复")
+
+    def _init_modules(self):
+        """初始化所有模块"""
+        cfg = self.config
+        sample_rate = cfg["audio"]["sample_rate"]
+
+        # 唤醒词检测器（sherpa-onnx KeywordSpotter）
+        # threshold/keywords_score 已固化为 WakeWordDetector 类常量（技术设计 §5）
+        self._detector = WakeWordDetector(
+            model_dir=cfg["sherpa"]["kws"]["model_dir"],
+            keywords_file=cfg["sherpa"]["kws"]["keywords_file"],
+            cooldown_seconds=cfg.get("wake_word", {}).get("cooldown_seconds", 3),
+        )
+
+        # IPC 服务器
+        if cfg["ipc"]["enabled"]:
+            self._ipc = IPCServer(port=cfg["ipc"]["port"])
+            self._ipc.start()
+            # Web 管理后台先于 IPC 创建（当时 self._ipc 为 None），此处回填，
+            # 使 /ws/asr 能订阅实时转写事件
+            if getattr(self, "_web_server", None) is not None:
+                self._web_server.set_ipc(self._ipc)
+
+        # 音频捕获（最后启动，确保其他模块就绪）
+        self._capture = AudioCapture(
+            sample_rate=sample_rate,
+            channels=cfg["audio"]["channels"],
+            callback=self._audio_callback,
+            device=cfg["audio"].get("device"),
+        )
+        self._capture.start()
+
+    def _audio_callback(self, audio_frame: np.ndarray):
+        """音频捕获回调（在 sounddevice 后台线程中调用）
+
+        将音频帧放入队列供主循环处理，同时写入音频缓冲区。
+        """
+        if not self._running:
+            return
+
+        # 写入音频缓冲区（deque 自动丢弃最旧的数据）
+        self._audio_buffer.append(audio_frame)
+
+        # 放入队列（非阻塞，队列满时丢弃最旧帧）
+        try:
+            self._frame_queue.put_nowait(audio_frame)
+        except queue.Full:
+            pass
+
+    def _get_buffer_audio(self, seconds: float) -> np.ndarray:
+        """从音频缓冲区取出最近 N 秒的音频"""
+        if not self._audio_buffer:
+            return np.array([], dtype=np.int16)
+
+        samples_needed = int(seconds * 16000)
+        all_samples = np.concatenate(list(self._audio_buffer))
+        logger.info("缓冲诊断: deque元素=%d, 合并样本=%d, 需求=%d",
+                     len(self._audio_buffer), len(all_samples), samples_needed)
+        if len(all_samples) > samples_needed:
+            return all_samples[-samples_needed:]
+        return all_samples
+
+    def _clear_buffer(self):
+        """清空音频缓冲区"""
+        self._audio_buffer.clear()
+
+    def _is_voice_frame(self, frame: np.ndarray) -> bool:
+        """轻量能量检测判定人声帧（不引入 VAD 模型）
+
+        判定逻辑：int16 RMS > VOICE_RMS_THRESHOLD 视为有人声。
+        """
+        rms = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
+        return rms > VOICE_RMS_THRESHOLD
+
+    def _set_listen_state(self, state: str, wake_word: Optional[str] = None):
+        """设置监听状态并广播 state_changed 事件
+
+        参数:
+            state: idle / listening
+            wake_word: 进入 listening 时携带唤醒词；回落 idle 时为 None
+        """
+        if self._listen_state == state:
+            return  # 状态未变，不广播
+
+        old_state = self._listen_state
+        self._listen_state = state
+
+        logger.info("监听状态变化: %s → %s (wake_word=%s)", old_state, state, wake_word)
+
+        # IPC 广播 state_changed（对齐需求 §3.2）
+        if self._ipc:
+            self._ipc.broadcast({
+                "event": "state_changed",
+                "state": state,
+                "wake_word": wake_word if state == "listening" else None,
+                "timestamp": time.time(),
+            })
+
+    def _main_loop(self):
+        """主循环：持续从队列取帧，检测唤醒词，处理唤醒后流程 + 监听状态回落"""
+        frame_count = 0
+        while self._running:
+            try:
+                # 取一帧音频（带超时，使循环可被中断）
+                try:
+                    frame = self._frame_queue.get(timeout=0.5)
+                except queue.Empty:
+                    # 即使没有帧，也要检查 listening 超时回落
+                    self._check_listening_fallback()
+                    continue
+
+                frame_count += 1
+                # 每 100 帧（约 8 秒）打印心跳日志
+                if frame_count % 100 == 0:
+                    qsize = self._frame_queue.qsize()
+                    buf_frames = len(self._audio_buffer)
+                    buf_seconds = buf_frames * len(frame) / 16000 if buf_frames > 0 else 0
+                    logger.info("心跳: 帧#%d, 队列=%d, 缓冲帧=%d (%.1fs), 状态=%s, 处理中=%s",
+                                frame_count, qsize, buf_frames, buf_seconds,
+                                self._listen_state, self._is_processing)
+
+                # ── 监听状态回落逻辑 ──
+                if self._listen_state == "listening":
+                    is_voice = self._is_voice_frame(frame)
+
+                    # 持续把语音帧喂给 ASR 做实时转写（若有 stream）
+                    if self._asr_stream is not None:
+                        try:
+                            partial = self._asr._engine.feed_stream(self._asr_stream, frame)
+                            if partial and self._ipc:
+                                self._ipc.broadcast({
+                                    "event": "realtime_text",
+                                    "text": partial,
+                                    "timestamp": time.time(),
+                                })
+                        except Exception as e:
+                            logger.warning("实时转写喂帧失败: %s", e)
+
+                    if is_voice:
+                        # 有声音：重置静音计时
+                        self._silence_start_time = None
+                    else:
+                        # 静音：开始/继续计时
+                        if self._silence_start_time is None:
+                            self._silence_start_time = time.time()
+
+                        # 静音 ≥ 2s 且最短展示 ≥ 0.8s → 回落 idle
+                        elapsed_silence = time.time() - self._silence_start_time
+                        elapsed_display = time.time() - self._listening_start_time
+
+                        if elapsed_silence >= SILENCE_FALLBACK_SECONDS \
+                           and elapsed_display >= LISTENING_MIN_DISPLAY_SECONDS:
+                            self._finalize_listening()
+                            self._set_listen_state("idle")
+                            self._silence_start_time = None
+                            self._listening_start_time = None
+
+                # ── 唤醒词检测 ──
+                # 无论是否正在处理，都持续把音频喂给检测器
+                # 仅在 idle 状态才对命中结果做响应（方案 A：listening 期间冷却期暂停）
+                result = self._detector.process(frame)
+                if result is not None and self._listen_state == "idle":
+                    wake_word, confidence = result
+                    self._on_wakeword_detected(wake_word, confidence)
+
+            except Exception as e:
+                logger.error("主循环异常: %s", e, exc_info=True)
+
+    def _check_listening_fallback(self):
+        """检查 listening 状态是否超时回落（用于帧队列空时也能回落）"""
+        if self._listen_state != "listening":
+            return
+
+        if self._silence_start_time is not None:
+            elapsed_silence = time.time() - self._silence_start_time
+            elapsed_display = time.time() - self._listening_start_time
+
+            if elapsed_silence >= SILENCE_FALLBACK_SECONDS \
+               and elapsed_display >= LISTENING_MIN_DISPLAY_SECONDS:
+                self._finalize_listening()
+                self._set_listen_state("idle")
+                self._silence_start_time = None
+                self._listening_start_time = None
+
+    def _finalize_listening(self):
+        """结束一次 listening 周期的实时转写，广播最终文本并释放 stream
+
+        在静音回落 idle 时调用（主循环或队列空检查均会触发）。
+        """
+        stream = self._asr_stream
+        self._asr_stream = None
+        if stream is None:
+            return
+
+        try:
+            final_text = self._asr._engine.finalize_stream(stream)
+            # 标点恢复：仅对一句话的最终文本加标点
+            # （实时 partial 不加，避免逐字抖动；add_punctuation 内部已做降级保护）
+            final_text = self._asr._engine.add_punctuation(final_text)
+        except Exception as e:
+            logger.warning("最终转写失败: %s", e)
+            final_text = ""
+
+        if final_text:
+            logger.info("转写最终文本: %s", final_text)
+            if self._ipc:
+                self._ipc.broadcast({
+                    "event": "final_text",
+                    "text": final_text,
+                    "timestamp": time.time(),
+                })
+            # 关联到最近一次唤醒检测记录，使 /api/status 的 history 也携带识别内容
+            # （供前端"识别记录"在最近唤醒之外展示识别到的文字）
+            if self._detection_history:
+                self._detection_history[-1]["text"] = final_text
+        else:
+            # 没有任何文字（用户可能没说话），广播空最终文本让 UI 收尾
+            if self._ipc:
+                self._ipc.broadcast({
+                    "event": "final_text",
+                    "text": "",
+                    "timestamp": time.time(),
+                })
+            logger.info("本次 listening 无转写文本")
+
+    def _on_wakeword_detected(self, wake_word: str, confidence: float | None):
+        """唤醒词命中后的处理流程
+
+        1. 进入 listening 状态 + IPC 广播 state_changed
+        2. IPC 广播唤醒事件 wakeword_detected
+        3. 取唤醒前缓冲音频
+        4. 清理缓冲区和检测器状态
+        5. 方案 A：listening 期间不调用 reset_cooldown（暂停冷却期）
+        """
+        if confidence is None:
+            logger.info("=== 唤醒词命中: %s (按阈值触发, threshold=%.2f) ===",
+                        wake_word, self._detector.threshold)
+        else:
+            logger.info("=== 唤醒词命中: %s (置信度: %.3f) ===", wake_word, confidence)
+
+        # ── 进入 listening 状态 ──
+        self._set_listen_state("listening", wake_word=wake_word)
+        self._listening_start_time = time.time()
+        self._silence_start_time = None  # 进入 listening 时重置静音计时
+
+        # 记录唤醒历史
+        record = {
+            "wake_word": wake_word,
+            "confidence": confidence,
+            "success": True,
+            "timestamp": time.time(),
+        }
+        self._last_detection = record
+        self._detection_history.append(record)
+        if len(self._detection_history) > 200:
+            self._detection_history = self._detection_history[-200:]
+
+        self._is_processing = True
+
+        try:
+            # IPC 广播：唤醒事件
+            if self._ipc:
+                self._ipc.broadcast({
+                    "event": "wakeword_detected",
+                    "wake_word": wake_word,
+                    "timestamp": time.time(),
+                })
+                # 广播实时文字起始（空文本，UI 可清屏）
+                self._ipc.broadcast({
+                    "event": "realtime_text",
+                    "text": "",
+                    "wake_word": wake_word,
+                    "timestamp": time.time(),
+                })
+
+            # 取唤醒前缓冲音频（为实时转写预喂，避免开头丢字）
+            pre_audio = self._get_buffer_audio(
+                self.config["buffer"]["pre_trigger_seconds"]
+            )
+            logger.info("取缓冲音频: %d 样本 (%.1f 秒)",
+                        len(pre_audio), len(pre_audio) / 16000)
+
+            # 缓冲音频不足 1 秒时跳过处理（但仍可继续 listening 收后续语音）
+            min_pre_seconds = 1.0
+            if len(pre_audio) < int(min_pre_seconds * 16000):
+                logger.warning("缓冲音频不足 %.1f 秒 (%.1f 秒)，将仅转写后续语音",
+                               min_pre_seconds, len(pre_audio) / 16000)
+
+            # 为实时转写创建独立的 ASR stream（与 Web 上传共用同一 recognizer 但不同 stream）
+            # 先预喂唤醒前缓冲音频，再进入主循环持续喂后续帧
+            if self._asr is not None:
+                try:
+                    self._asr_stream = self._asr._engine.create_stream()
+                    if len(pre_audio) > 0:
+                        self._asr._engine.feed_stream(self._asr_stream, pre_audio)
+                except Exception as e:
+                    logger.warning("创建 ASR stream 失败，本次不输出实时文字: %s", e)
+                    self._asr_stream = None
+
+            # 清理 KWS 缓冲区与检测器状态，准备下一次唤醒（不影响 ASR stream）
+            self._clear_buffer()
+            self._detector.reset()
+            # 方案 A：listening 期间暂停冷却期——不调用 reset_cooldown
+            # 冷却期回落完全由「静音 ≥ 2s」决定，不在 listening 期间推进冷却起点
+            # （回落 idle 后冷却期自然过期，允许新的唤醒）
+        finally:
+            self._is_processing = False
+
+    def _numpy_to_wav(self, audio: np.ndarray, sample_rate: int = 16000) -> bytes:
+        """将 numpy 数组转为 WAV 格式字节流"""
+        import struct
+
+        num_samples = len(audio)
+        data_size = num_samples * 2
+
+        header = struct.pack(
+            "<4sI4s4sIHHIIHH4sI",
+            b"RIFF",
+            36 + data_size,
+            b"WAVE",
+            b"fmt ",
+            16,
+            1,
+            1,
+            sample_rate,
+            sample_rate * 2,
+            2,
+            16,
+            b"data",
+            data_size,
+        )
+        return header + audio.tobytes()
+
+    def _signal_handler(self, signum, frame):
+        """信号处理函数"""
+        logger.info("收到信号 %d，正在退出...", signum)
+        self.stop()
+
+
+def main():
+    """程序入口"""
+    listener = WakeFlowListener()
+    try:
+        listener.start()
+    except KeyboardInterrupt:
+        listener.stop()
+    except Exception as e:
+        logger.critical("程序异常退出: %s", e, exc_info=True)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
