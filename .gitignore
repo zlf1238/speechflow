@@ -48,3 +48,7 @@ models/punct-zh/
 docs/.obsidian/
 docs/.smart-env/
 
+# Local AI assistant files (not project source)
+.claude/
+AGENTS.md
+CLAUDE.md
