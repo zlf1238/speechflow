@@ -1,0 +1,104 @@
+这份通过 Repomix 打包的代码库非常完整，整体的架构流转（从麦克风捕获、环形缓冲、KWS 唤醒到流式 ASR 识别）逻辑清晰，设计得很扎实。
+
+不过，从软件工程的整洁架构和系统健壮性（特别是并发处理）的角度来看，代码中存在几个隐患和可以优化的“代码坏味道”。以下是核心问题及修改建议：
+
+### 1. 线程安全隐患：`deque` 迭代时的并发突变 (Critical)
+
+**位置：** `main.py` 中的 `WakeFlowListener`
+
+
+**问题：**
+在 `_audio_callback` 中，底层 `sounddevice` 的后台音频线程会持续调用 `self._audio_buffer.append(audio_frame)`。而在主循环线程触发唤醒时，`_get_buffer_audio` 方法中使用了 `list(self._audio_buffer)` 来进行迭代。
+虽然 `collections.deque` 的 `append` 是线程安全的，但在 Python 中对 `deque` 进行迭代（转换为 `list`）时，如果另一个线程刚好执行了 `append`，会直接抛出 `RuntimeError: deque mutated during iteration`，导致主循环崩溃。
+
+**改正方案：**
+为缓冲区操作引入专用的线程锁，确保读取切片时的原子性。
+
+```python
+# main.py
+import threading
+
+class WakeFlowListener:
+    def __init__(self, config_path=None):
+        ...
+        self._audio_buffer = deque(maxlen=buffer_frames)
+        self._buffer_lock = threading.Lock()  # 新增缓冲区锁
+
+    def _audio_callback(self, audio_frame: np.ndarray):
+        if not self._running:
+            return
+        
+        with self._buffer_lock:  # 加锁写入
+            self._audio_buffer.append(audio_frame)
+            
+        try:
+            self._frame_queue.put_nowait(audio_frame)
+        except queue.Full:
+            pass
+
+    def _get_buffer_audio(self, seconds: float) -> np.ndarray:
+        with self._buffer_lock:  # 加锁读取
+            if not self._audio_buffer:
+                return np.array([], dtype=np.int16)
+            all_samples = np.concatenate(list(self._audio_buffer))
+            
+        samples_needed = int(seconds * 16000)
+        if len(all_samples) > samples_needed:
+            return all_samples[-samples_needed:]
+        return all_samples
+
+```
+
+### 2. 架构洁癖：全局状态破坏了封装性 (Architectural Smell)
+
+**位置：** `asr/engine.py`
+
+
+**问题：**
+代码在模块级别定义了全局锁 `_transcribe_lock = threading.Lock()`，并在 `ASREngine.transcribe_bytes` 中使用它。这违背了高内聚的原则。如果未来需要在同一个进程中实例化多个 `ASREngine`（例如处理不同的业务流或进行单元测试隔离），这个全局锁会导致它们发生不必要的相互阻塞。
+
+**改正方案：**
+将锁的生命周期下放到类的实例内部，保持代码的优雅和独立性。
+
+```python
+# asr/engine.py
+
+# 移除全局的 _transcribe_lock = threading.Lock()
+
+class ASREngine:
+    def __init__(self, model_dir: str, endpoint_config: dict, punct_model_path: str = None, hotwords_score: float = 2.0):
+        self._transcribe_lock = threading.Lock() # 变为实例属性
+        # ... 其他初始化逻辑 ...
+
+    def transcribe_bytes(self, raw: bytes, preprocess: str = "auto", source: str = "web", keep: bool = False, original_name: str = "unknown") -> dict:
+        # 使用实例锁
+        with self._transcribe_lock:
+            return self._do_transcribe(raw, preprocess, source, keep, original_name)
+
+```
+
+### 3. 违反 DRY 原则：散落的 `ROOT_DIR` 解析
+
+**位置：** `asr/engine.py`、`wakeword/detector.py`、`main.py`、`utils/config.py`
+
+
+**问题：**
+几乎每个核心文件都在顶部重复声明了 `ROOT_DIR = Path(__file__).resolve().parent.parent`（或类似的相对路径回溯）。这不仅显得冗余，且一旦项目目录结构发生微调（例如将某些模块再下沉一层），你需要去多个文件中逐一修改路径解析逻辑。
+
+**改正方案：**
+建议在 `utils` 下新建一个 `env.py` 或在 `utils/config.py` 中集中导出 `PROJECT_ROOT`，其他所有模块统一从该处引入，统一管理文件系统的边界。
+
+### 4. IPC 服务的潜在异常掩盖
+
+**位置：** `utils/ipc.py`
+
+
+**问题：**
+在 `IPCServer._accept_loop` 中，有一段全捕获的异常处理：`except Exception as e: if self._running: logger.warning(...)`。如果底层 Socket 因为文件描述符耗尽等致命系统错误而不断抛出异常，这个死循环会变成一个疯狂消耗 CPU 资源的 Busy-Loop。
+建议在捕获到非 `socket.timeout` 的异常后，加入短暂的 `time.sleep(0.1)`，防止日志被打爆和 CPU 满载。
+
+---
+
+如果需要在终端环境中快速批量修复这些问题，像 Roo Code 或 Claude Code 这类 CLI 辅助工具可以通过直接读取你的工程目录，非常高效地将这些重构建议应用到抽象语法树中。
+
+你希望我们先从并发安全的修复开始深入，还是探讨一下如何进一步优化音频预处理层的结构？

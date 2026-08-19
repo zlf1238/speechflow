@@ -1,0 +1,122 @@
+ 经过逐文件审查，发现以下问题，按严重程度排序：
+
+---
+
+### 1. 严重：ASR 引擎缺少 `Any` 导入（运行时错误）
+**文件**：`asr/engine.py`  
+**问题**：`__init__` 中使用了 `self._punct: Optional[Any] = None`，但文件头部只从 `typing` 导入了 `Optional`，**未导入 `Any`**。这会导致初始化时抛出 `NameError`，整个 ASR 引擎无法启动。
+
+```python
+# 当前导入
+from typing import Optional
+
+# 第 177 行
+self._punct: Optional[Any] = None   # ❌ NameError: name 'Any' is not defined
+```
+
+**修复**：在文件头部添加 `from typing import Any`。
+
+---
+
+### 2. 严重：Listening 回落 Idle 后未重置 KWS Stream（误触发风险）
+**文件**：`main.py`  
+**问题**：在 `_main_loop` 中，即使处于 `listening` 状态，每帧音频仍持续送入 `self._detector.process(frame)`。当静音超触发回落 idle 时，代码调用了 `_finalize_listening()` 和 `_set_listen_state("idle")`，但**没有调用 `self._detector.reset()`**。
+
+这意味着 KWS（Keyword Spotter）的内部 stream 仍残留 listening 期间的语音数据。回到 idle 后，下一帧处理时可能立即误判为再次命中唤醒词，导致**刚结束就又被唤醒**的循环。
+
+```python
+# main.py _main_loop 中回落 idle 的代码段
+if elapsed_silence >= SILENCE_FALLBACK_SECONDS \
+   and elapsed_display >= LISTENING_MIN_DISPLAY_SECONDS:
+    self._finalize_listening()
+    self._set_listen_state("idle")
+    self._silence_start_time = None
+    self._listening_start_time = None
+    # ❌ 缺失: self._detector.reset()
+```
+
+**修复**：在回落 idle 的分支末尾添加 `self._detector.reset()`。
+
+---
+
+### 3. 中等：IPC 客户端列表存在并发竞态
+**文件**：`utils/ipc.py`  
+**问题**：`self._clients` 列表在 `_accept_loop` 线程中被 `append`，在 `broadcast` 中被遍历和 `remove`，但**没有加锁保护**。虽然 CPython 的 GIL 使单次 list 操作原子化，但 `append` 与遍历/移除的交叉仍可能导致客户端连接被跳过或异常。
+
+**修复**：使用 `self._lock`（已存在）或单独锁保护 `self._clients` 的读写。
+
+---
+
+### 4. 中等：唤醒词检测音频转换逻辑冗余且混乱
+**文件**：`wakeword/detector.py` → `process()`  
+**问题**：方法内对 `audio_frame` 做了两轮 dtype 判断。若输入为 `int16`，第一轮先无意义地转成 `float32`，第二轮又覆盖为 `float32 / 32768.0`。
+
+```python
+# 冗余代码
+if audio_frame.dtype != np.float32:
+    samples = audio_frame.astype(np.float32)          # 第一轮：int16 → float32
+# ...
+if audio_frame.dtype == np.int16:
+    samples = audio_frame.astype(np.float32) / 32768.0 # 第二轮：完全覆盖第一轮结果
+```
+
+**修复**：合并为单一分支逻辑。
+
+---
+
+### 5. 轻微：配置文件与实际代码期望不匹配
+**文件**：`config.yaml`  
+**问题**：当前 `config.yaml` 内容为：
+```yaml
+autosave: false
+language: 中文
+microphone: Realtek HD Audio (默认)
+sensitivity: 6
+```
+但代码 `DEFAULT_CONFIG` 期望的是 `audio.device`（整数设备 ID）、`sherpa.kws.model_dir` 等结构。`microphone: Realtek HD Audio (默认)` 是字符串名称，而 `AudioCapture` 的 `device` 参数类型注解为 `Optional[int]`，传入字符串虽可能因 `sounddevice` 的容错而不崩溃，但属于类型不匹配。此外 `autosave`、`language`、`sensitivity` 在代码中没有任何地方被读取。
+
+**建议**：更新 `config.yaml` 以匹配 `DEFAULT_CONFIG` 结构，或添加配置迁移逻辑。
+
+---
+
+### 6. 轻微：预处理日志记录错误值
+**文件**：`asr/preprocess.py` → `_apply_l0()`  
+**问题**：下混单声道后打印的日志使用的是**下混后的** `pcm.ndim`，此时永远是 1，无法反映原始声道数。
+
+```python
+if pcm.ndim > 1:
+    pcm = pcm.mean(axis=1)
+    logger.debug("L0: 多声道下混为单声道 (原始声道数=%d)", pcm.ndim)  # ❌ 永远是 1
+```
+
+**修复**：在下混前保存原始维度 `orig_channels = pcm.ndim`（或 `pcm.shape[1]`）。
+
+---
+
+### 7. 轻微：音频重采样质量差
+**文件**：`asr/engine.py` → `_resample()`  
+**问题**：使用 `np.interp` 线性插值对音频信号进行重采样，会引入明显的混叠失真（aliasing）和高频损失。对于语音 ASR 虽可能“能用”，但属于技术债务。
+
+**建议**：若依赖允许，改用 `scipy.signal.resample_poly` 或 `librosa.resample`；若必须保持零额外依赖，建议至少加入低通滤波。
+
+---
+
+### 8. 轻微：热词文件生成可能包含空字符串
+**文件**：`asr/engine.py` → `_build_hotwords_file()`  
+**问题**：`re.sub` 去除标点后，如果唤醒词全是标点（如纯符号唤醒词，虽然罕见），`c` 可能为空字符串，但后续 `if c` 会过滤掉。不过如果 `cleaned` 列表最终为空，函数正确返回 `None`，所以只是防御性编程层面的注意点，不构成实际 bug。
+
+---
+
+### 总结
+
+| 优先级 | 问题 | 影响 |
+|:------|:-----|:-----|
+| 🔴 高 | `asr/engine.py` 缺少 `Any` 导入 | ASR 引擎初始化崩溃 |
+| 🔴 高 | Listening 回落后 KWS stream 未重置 | 误触发、唤醒循环 |
+| 🟡 中 | IPC 客户端列表无锁 | 并发下连接状态异常 |
+| 🟡 中 | KWS 音频转换冗余 | 代码维护性、轻微性能 |
+| 🟢 低 | 配置字段与代码不匹配 | 配置失效、类型混乱 |
+| 🟢 低 | 预处理日志值错误 | 调试信息失真 |
+| 🟢 低 | 线性插值重采样 | 音频质量下降 |
+
+建议优先修复前两项，它们直接影响生产环境稳定性。
