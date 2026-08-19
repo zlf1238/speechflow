@@ -84,7 +84,7 @@ created: 2026-07-12
 │                                                                     │
 │   Web 管理后台（127.0.0.1:19531，FastAPI + uvicorn 后台线程）        │
 │     ├── / 状态 + 唤醒词列表 + 唤醒历史 + 监听状态指示               │
-│     ├── /api/wakewords（GET/DELETE）                                │
+│     ├── /api/wakewords（GET/DELETE/TOGGLE）                              │
 │     ├── /ws/train 添加唤醒词                                        │
 │     ├── /api/transcribe【已实现】                                   │
 │     └── /ws/asr【已实现，桥接 IPC realtime_text/final_text】        │
@@ -93,11 +93,11 @@ created: 2026-07-12
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-### 2.2 状态机（现行两分支 → 规划三状态）
+### 2.2 状态机（两状态：idle / listening）
 
 **现行主循环（已实现）**：检测唤醒词 → 取缓冲 → 记录并广播 → 重置检测器与缓冲 → 回 IDLE。全程 `_is_processing` 标志保护，处理期间不重复响应命中，但持续喂帧给检测器以避免漏检。
 
-**规划三状态（已实现，采用方案 A）**：
+**并行状态机（已实现，采用方案 A）**：
 
 ```
  IDLE(idle) ──KWS命中──→ RECORDING(listening) ──静音≥2s──→ IDLE(idle)
@@ -111,7 +111,7 @@ created: 2026-07-12
 - `state_changed` 事件由主循环在 IDLE ↔ RECORDING 切换时驱动：进入 RECORDING 广播 `{"event":"state_changed","state":"listening","wake_word":<命中词>}`；回落 IDLE 广播 `{"event":"state_changed","state":"idle","wake_word":null}`。事件字段定义见需求 §3.2。
 - 静音回落采用轻量能量检测（不引入额外 VAD 模型，符合需求 §2.6 产品约束）；最短展示 0.8s、静音阈值 2s 为固定常量（见 §5）。
 
-**主循环保护兼容**：现行主循环以 `_is_processing` 标志避免重复响应命中，规划三状态机以 RECORDING/PROCESSING 取代该标志；冷却期（3s）仍作用于 IDLE→RECORDING 后的误重触发防护，但与方案 A 一致——RECORDING 期间冷却期不计时。
+**主循环保护兼容**：现行主循环以 `_is_processing` 标志避免重复响应命中，两状态机以 `_listen_state`（RECORDING=listening）取代该标志；冷却期（3s）仍作用于 IDLE→RECORDING 后的误重触发防护，但与方案 A 一致——RECORDING 期间冷却期不计时。
 
 ### 2.3 音频流细节
 
@@ -141,7 +141,7 @@ created: 2026-07-12
 - **关键决策**：模型文件优先用 **fp32**（Windows 下 int8 量化版可能有兼容性问题），回退 int8。
 - **拼音转换**：使用 `pypinyin`（含多音字纠正表 `_PINYIN_TONE_OVERRIDES`，如「肖」→xiāo），**而非** `sherpa-onnx-cli text2token`——这是对早期方案的修正。
 - 公开接口：
-  - `__init__(model_dir, keywords_file, threshold=0.25, keywords_score=1.0, cooldown_seconds=3.0, num_threads=1)`
+  - `__init__(model_dir, keywords_file, threshold=None, cooldown_seconds=None, num_threads=None)`：`threshold`/`cooldown_seconds`/`num_threads` 默认 `None`，内部回退到类常量（`DEFAULT_THRESHOLD=0.25`、`DEFAULT_COOLDOWN_SECONDS=3.0`、`DEFAULT_NUM_THREADS=1`）；`keywords_score` 为类常量 `DEFAULT_KEYWORDS_SCORE=1.0`，不通过构造函数传入。
   - `process(frame) → Optional[tuple[str, float]]`：返回 `(唤醒词, 置信度)`；sherpa-onnx KWS 不输出置信度，第二项固定 `None`。
   - `reload_keywords()`：热加载 `keywords.txt`（重建设整个 Spotter，因关键词在构造时读取）。
   - `add_keyword_chinese(text)` / `remove_keyword_chinese(text)`：运行时增删，写入 `keywords.txt` 后自动 `reload_keywords()`。
@@ -160,10 +160,10 @@ created: 2026-07-12
 ### 3.5 web/server.py【已实现（部分）】
 
 - 类 `WebServer`（FastAPI），后台线程 + uvicorn 启动，`host=127.0.0.1`，`port=ipc.port+1=19531`。
-- 已实现路由：`/`、`/api/status`、`/api/config`（GET/POST）、`/api/wakewords`（GET）、`/api/wakewords/{name}`（DELETE）、`/ws/train`（WebSocket 添加）、`POST /api/transcribe`（文件转写）、`WS /ws/asr`（实时转写桥接）。
+- 已实现路由：`/`、`/api/status`、`/api/config`（GET/POST）、`/api/wakewords`（GET）、`/api/wakewords/{name}`（DELETE）、`/api/wakewords/toggle`（POST，启用/停用唤醒词）、`/ws/train`（WebSocket 添加）、`POST /api/transcribe`（文件转写）、`WS /ws/asr`（实时转写桥接）。
 - **契约实现细节（与需求文档 §3.1 对齐）**：
-  - `GET /api/status`：`get_status()` 返回 `running`/`is_processing`/`mic`/`wake_words`/`last_detection`/`history`/`listen_state` 七字段（`_listener is None` 时回退 `{"running": false, "mic": null, "last_detection": null, "listen_state": "idle"}`）。`listen_state` 由 §2.6 实现。
-  - `GET /api/wakewords`：返回对象 `{"wake_words":[{name, active}]}`（注意是对象包裹数组，非裸数组），数据来自 `_load_keywords_from_file()` 解析 `keywords.txt`。
+  - `GET /api/status`：`get_status()` 返回 `running`/`is_processing`/`mic`/`wake_words`/`last_detection`/`history`/`listen_state`/`dropped_frames` 八字段（`_listener is None` 时回退 `{"running": false, "mic": null, "last_detection": null, "listen_state": "idle"}`）。`listen_state` 由 §2.6 实现。
+  - `GET /api/wakewords`：返回对象 `{"wake_words":[{name, active}]}`（注意是对象包裹数组，非裸数组），数据来自 `_wakewords_for_api()` 读取 `wakewords_state.json`（权威状态文件），支持 `active` 启停状态。
 - **`POST /api/transcribe`（已实现）**：`__init__` 注入 `asr` 参数（`OfflineASR` 或 `None`）。错误码与需求 §3.1 严格对齐：
   - `asr=None`（识别引擎未就绪，模型加载失败）→ **503**；
   - 读取/解码上传文件失败（文件损坏、格式合法但解码异常）→ **400**；
@@ -188,13 +188,15 @@ created: 2026-07-12
 新增 `asr/engine.py`、`asr/offline.py`、`asr/preprocess.py`，实现「一份模型、多场景共用」：
 
 - `ASREngine`：整个程序唯一实例，加载 `OnlineRecognizer`（`from_transducer`），持有 miniaudio 解码与串行锁（`threading.Lock`，同一时刻只一个转写任务）。
-  - `transcribe_bytes(raw: bytes, preprocess: str = 'auto', source: str = 'web', keep: bool = False) → dict`：
+  - `transcribe_bytes(raw: bytes, preprocess: str = 'auto', source: str = 'web', keep: bool = False, original_name: str = 'unknown') → dict`：
     1. **解码**：miniaudio（或 soundfile）解码为 PCM，失败抛 `DecodeError`（→ 上层映射 400）；
     2. **预处理**：送 `asr/preprocess.py`（见 §3.7），按 `preprocess` 级别执行 L0/L1，返回 `(pcm, applied_level)`；
     3. **分块喂帧**：重采样 16kHz 单声道 → 分块（0.5s/块）→ 循环解码 → 返回 `{text, duration, segments, preprocess_applied}`；
     4. **落盘**：若 `keep=True`，在解码完成后、返回前，将原始 `raw` 保存至 `uploads/`（见下方「文件保存策略」）。
   - `create_stream()`：为实时转写预埋（返回独立 sherpa-onnx stream 实例；实时路径**不**走预处理层，见 §3.7 边界）。
-- `OfflineASR`：薄封装，不持有模型，委托 `ASREngine.transcribe_bytes`；`transcribe_bytes(raw, preprocess, source, keep) → {text, duration, segments, preprocess_applied}` 对齐需求 §3.1。
+- `OfflineASR`：薄封装，不持有模型，委托 `ASREngine.transcribe_bytes`；`transcribe_bytes(raw, preprocess, source, keep, original_name) → {text, duration, segments, preprocess_applied}` 对齐需求 §3.1。
+- **标点恢复**：`ASREngine` 加载 `models/punct-zh/model.onnx`（sherpa-onnx `OfflinePunctuation`，CT-Transformer 架构），对转写结果自动补回标点。缺失/加载失败/推理异常时降级为无标点输出（原样返回），不阻断 ASR 主链路。`add_punctuation(text)` 在文件转写（`_do_transcribe`）和实时转写（`_finalize_listening`）的最终文本阶段各调用一次。
+- **热词文件生成**：`_build_hotwords_file()` 从唤醒词权威状态文件（`wakewords_state.json`）提取 `active=true` 的唤醒词，去除标点空白后写入 `models/hotwords.txt`（每行一个词）。有热词时 `OnlineRecognizer` 使用 `modified_beam_search` 解码（热词偏置加在 logits 上，`hotwords_score` 默认 2.0）；无热词时回退 `greedy_search` 避免性能退化。增删唤醒词后通过 `reload_hotwords()` 双缓冲原子替换 recognizer（无活跃 stream 时执行）。
 - **主流程保护**：`main.py` 用 `try/except` 包住引擎创建，失败仅记日志，`asr=None` 不崩程序（7×24 主链路优先）。
 
 **文件保存策略（默认即弃 + `keep` 显式落盘）【已实现】**：
@@ -241,9 +243,9 @@ created: 2026-07-12
 ## 4. 主流程（main.py）【已实现（部分）】
 
 - `WakeFlowListener`：加载配置 → 初始化日志 → 启动 Web 后台 → `_init_modules()`（检测器 + IPC + 音频捕获）→ 主循环。
-- 主循环：从队列取帧 → 若 `listening` 则喂 ASR `feed_stream` 并广播 `realtime_text`、检查静音回落 → `detector.process(frame)` → 命中且 `idle` 则 `_on_wakeword_detected()`（广播、取缓冲、建 `_asr_stream`、记录历史、重置）。
+- 主循环：从队列取帧 → `_maybe_reload_hotwords()`（空闲时热词热更新，不打断聆听）→ 若 `listening` 则喂 ASR `feed_stream` 并广播 `realtime_text`、检查静音回落 → `detector.process(frame)` → 命中且 `idle` 则 `_on_wakeword_detected()`（广播、取缓冲、建 `_asr_stream`、记录历史、重置）。
 - 处理期间仍持续喂帧给检测器，仅不响应命中，避免漏检（冷却期防重触发）。
-- **已落地三状态机（方案 A，§2.2）**：唤醒后进入 `listening`（`_set_listen_state` 广播 `state_changed`、建设 `_asr_stream`），主循环持续喂帧做实时转写；回落统一走 `_fallback_to_idle()`（静音 ≥ 2s 且展示 ≥ 0.8s，或聆听绝对超时 ≥ 30s——高底噪环境兜底），回落时 `_finalize_listening()` 广播 `final_text`、重置状态并 `detector.reset()` 清除 KWS 残留（FIX-03/04）。冷却期（3s）在 `listening` 期间暂停计时。
+- **已落地两状态机（方案 A，§2.2）**：唤醒后进入 `listening`（`_set_listen_state` 广播 `state_changed`、建设 `_asr_stream`），主循环持续喂帧做实时转写；回落统一走 `_fallback_to_idle()`（静音 ≥ 2s 且展示 ≥ 0.8s，或聆听绝对超时 ≥ 30s——高底噪环境兜底），回落时 `_finalize_listening()` 广播 `final_text`、重置状态并 `detector.reset()` 清除 KWS 残留（FIX-03/04）。冷却期（3s）在 `listening` 期间暂停计时。
 
 ---
 
@@ -258,7 +260,11 @@ created: 2026-07-12
 - `audio.autosave_default`（默认 false）：`/api/transcribe` 未显式传 `keep` 时的默认落盘行为（对应设置页 `autosave` 开关）。
 - `language` / `sensitivity` / `autosave` / `microphone`：设置页 UI 字段，透传存储；`language` 仍为预留参数（模型固定中文）。
 
-**配置更新安全（FIX-01）**：`POST /api/config` 采用**白名单 deep-merge**（`utils/config.py merge_config_update`），绝不整体替换——历史版本整体替换曾导致 `buffer` 等运行时键丢失、唤醒链路 KeyError 静默失效。
+**配置更新安全（FIX-01）**：`POST /api/config` 采用**白名单 deep-merge**（`utils/config.py merge_config_update`），绝不整体替换——历史版本整体替换曾导致 `buffer` 等运行时键丢失、唤醒链路 KeyError 静默失效。具体接线：
+- `sensitivity`（UI 1-10）→ `_sensitivity_to_threshold()` 映射为 `wake_word.threshold`（1→0.50，10→0.10，线性），保存后立即调用 `WakeWordDetector.set_threshold()` 热更新（重建 spotter）；
+- `microphone`（设备名）→ `_resolve_microphone_device()` 解析为 `audio.device`（整数索引），设备变更需重启音频捕获生效；
+- `autosave`（布尔）→ `audio.autosave_default`，控制 `/api/transcribe` 未显式传 `keep` 时的默认落盘行为；
+- 白名单 `CONFIG_UPDATE_ALLOWED_KEYS` 拒绝未知键，防任意环境污染。
 
 **监听状态相关常量（固定不配置化）**：
 - `SILENCE_FALLBACK_SECONDS = 2.0`（静音回落阈值，连续静音 ≥ 2s 回落 idle）；
@@ -295,14 +301,14 @@ models/
 | `wakeword/detector.py`（sherpa-onnx KWS） | §3.3 | ✅ 已实现 | 用 pypinyin，fp32 优先 |
 | `audio/capture.py` | §3.1 | ✅ 已实现 | 80ms 帧、自动重连 |
 | `utils/ipc.py` | §3.4 | ✅ 已实现 | 19530 广播 wakeword_detected |
-| `web/server.py` 基础路由 | §3.5 | ✅ 已实现 | status/wakewords/ws/train |
+| `web/server.py` 基础路由 | §3.5 | ✅ 已实现 | status/wakewords/toggle/ws/train |
 | `main.py` 两分支主循环 | §4 | ✅ 已实现 | 检测→取缓冲→重置 |
 | `asr/engine.py` + `asr/offline.py` | §3.6 | ✅ 已实现 | `transcribe_bytes(raw, preprocess, source, keep)` 落地 |
 | `asr/preprocess.py` 预处理层（L0/L1/L2） | §3.7 | ✅ 已实现 | 仅作用于文件转写；L1 噪声自适应 |
 | `uploads/` 落盘 + 30 天清理任务 | §3.6 | ✅ 已实现 | 默认即弃；启动扫描 + 每日定时（`init_uploads_cleanup`） |
 | `POST /api/transcribe` + 转写卡片 | §3.5 | ✅ 已实现 | 注入 asr；错误码对齐 400/413/415/422/503 |
 | `WS /ws/asr` 实时桥接 | §3.5、§3.1 | ✅ 已实现 | IPC `realtime_text`/`final_text`/`asr_result`/`wakeword_detected` → WS 事件 |
-| 实时转写三状态机（方案 A） | §2.2 | ✅ 已实现 | main.py 接入 ASR；`_asr_stream` + `_finalize_listening`；聆听中暂停冷却期 |
+| 实时转写两状态机（方案 A） | §2.2 | ✅ 已实现 | main.py 接入 ASR；`_asr_stream` + `_finalize_listening`；聆听中暂停冷却期 |
 | 监听状态指示 `listen_state` + `state_changed` | §2.2、§2.6 | ✅ 已实现 | status 含 listen_state；`_set_listen_state` 广播 state_changed |
 | 配置深化（threshold/device/autosave 可配，白名单 deep-merge） | §5 | ✅ 已修复 | 修复计划 FIX-01/05/11，见 docs/审查与修复/修复计划.md |
 | 热词热更新（增删唤醒词后联动 ASR 热词，不依赖重启） | §3.3 | ✅ 已修复 | FIX-06/09：双缓冲原子替换 recognizer，主循环空闲时执行 |

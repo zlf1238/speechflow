@@ -1,7 +1,7 @@
 """运行状态查询 API 测试（TC-2.4.1）。
 
 对应：REQ-2.4 / AC-2.4.1
-校验 GET /api/status 返回六个字段；服务未启动时回退值正确。
+校验 GET /api/status 返回八个字段；服务未启动时回退值正确。
 """
 import sys
 from pathlib import Path
@@ -26,12 +26,14 @@ def _make_listener():
                          "success": True, "timestamp": 1.0},
         _detection_history=[{"wake_word": "你好助手", "confidence": None,
                              "success": True, "timestamp": 1.0}],
+        _listen_state="idle",
+        _dropped_frames=0,
     )
 
 
 @pytest.mark.implemented
 def test_status_fields():
-    """TC-2.4.1：已启动状态下 /api/status 含六个字段且类型正确。"""
+    """TC-2.4.1：已启动状态下 /api/status 含八个字段且类型正确。"""
     server = WebServer(listener=_make_listener(), port=0)
     app = server._create_app()
 
@@ -46,7 +48,7 @@ def test_status_fields():
         pytest.skip("fastapi.testclient 不可用（需 httpx）")
 
     required = {"running", "is_processing", "mic", "wake_words",
-                "last_detection", "history"}
+                "last_detection", "history", "listen_state", "dropped_frames"}
     assert required.issubset(body.keys()), f"缺失字段: {required - set(body.keys())}"
     assert isinstance(body["running"], bool)
     assert isinstance(body["is_processing"], bool)
@@ -54,6 +56,8 @@ def test_status_fields():
     assert isinstance(body["wake_words"], list)
     assert isinstance(body["history"], list)
     assert body["last_detection"]["wake_word"] == "你好助手"
+    assert body["listen_state"] == "idle"
+    assert isinstance(body["dropped_frames"], int)
 
 
 @pytest.mark.implemented

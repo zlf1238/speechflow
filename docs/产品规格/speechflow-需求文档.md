@@ -123,6 +123,8 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 自动判断用户何时说完（连续静音 ≥ 2 秒，且最短展示 ≥ 0.8 秒后，由 `_finalize_listening()` 判定结束）；
 - 说话结束后输出完整文字，通过 IPC 广播 `final_text` 事件，并由 `WS /ws/asr` 桥接为 `asr_result` 事件（字段定义见 §3.2）；
 - 识别完成后回到待唤醒状态（`idle`）。
+- **热词偏置（同音字纠错）**：唤醒词列表自动联动 ASR 热词文件（`hotwords.txt`），转写时对唤醒词加分（`hotwords_score=2.0`），纠正如「小新→小心」的同音字误识；增删唤醒词后热词自动更新，无需重启。
+- **标点恢复**：转写结果经 CT-Transformer 标点模型（`models/punct-zh`）自动补回标点；模型缺失或加载失败时降级为无标点输出，不阻断识别。
 
 **Web 页呈现（形态 B，本次需求核心）：**
 
@@ -173,7 +175,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 大文件分块处理，不会因一次性加载导致内存峰值；
 - 同一时刻只处理一个转写任务（上传操作非高频场景，排队即可）；
 - 文件转写与麦克风唤醒互不影响——即使正在转写长音频，唤醒词仍能被检测到；
-- **原始录音文件默认不保存**（用完即弃）：转写完成后不落盘，仅返回文字，系统不保留用户录音副本。若调用方需留存原始文件（如外部 service 归档复核），须显式传 `keep=true`，系统将其保存至 `uploads/` 并按固定保留期（30 天）清理——详见 §3.1「文件保存策略」。
+- **原始录音文件默认不保存**（用完即弃）：转写完成后不落盘，仅返回文字，系统不保留用户录音副本。若调用方需留存原始文件（如外部 service 归档复核），须显式传 `keep=true`，系统将其保存至 `uploads/` 并按固定保留期（30 天）清理——详见 §3.1「文件保存策略」。Web 管理后台的 `autosave` 开关可控制 `keep` 的默认值（设置页 → `POST /api/config` → `audio.autosave_default`）。
 
 **音频预处理（增强层，仅作用于本需求 / 文件转写）：**
 
@@ -220,13 +222,17 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | 事件名 | 触发时机 | 携带字段 | 状态 |
 |:-------|:---------|:---------|:-----|
 | `wakeword_detected` | 检测到唤醒词 | `wake_word`（唤醒词文本）、`timestamp`（时间戳） | 已实现 |
-| `asr_result` | 一次识别完成 | `text`（识别文字）、`wake_word`（唤醒词，上传转写时为 `null`）、`duration_seconds`（音频时长） | 已实现 |
+| `state_changed` | 监听状态变化 | `state`（`idle`/`listening`）、`wake_word`（进入聆听中时携带唤醒词，否则 `null`）、`timestamp` | 已实现 |
+| `realtime_text` | 流式中间结果（逐字） | `text`（累积文本）、`wake_word`（唤醒起始条携带）、`timestamp` | 已实现 |
+| `final_text` | 一句话结束 | `text`（最终文本）、`timestamp` | 已实现 |
+| `asr_result` | 文件转写完成 | `text`（识别文字）、`wake_word`（`null`）、`duration_seconds`（音频时长）、`timestamp` | 已实现 |
+| `llm_token`（预留） | 后续对接 LLM 的流式回复 | `session_id`、`seq`、`text`、`is_final` | 预留 |
 
-> 传输层、端口、消息格式等技术细节由技术设计文档定义；此处只规定事件**语义与字段**。
+> 完整字段定义与示例见 §3.2。传输层、端口、消息格式等技术细节由技术设计文档定义；此处只规定事件**语义与字段**。
 
 ---
 
-### 2.6 监听状态指示（三态生命体征）【已实现】
+### 2.6 监听状态指示（二态生命体征）【已实现】
 
 <!-- wiki-meta: id=REQ-2.6 | status=implemented | source=main.py(_listen_state/_set_listen_state/_main_loop),web/server.py(/api/status listen_state) | links=AC-2.6.1 -->
 <!-- 使用场景：用户想要一个可见"生命体征"判断程序是否在听自己说话。 -->
@@ -236,7 +242,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 **解决的问题：** 系统唤醒后，用户无法判断程序到底「在不在听」。本功能给系统一个可见的「生命体征」，消除用户的不确定感。
 
-**三个状态（对用户可见）：**
+**两个状态（对用户可见）：**
 
 | 状态 | 取值 | 含义 | 进入时机 |
 |:-----|:-----|:-----|:---------|
@@ -256,6 +262,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - **静音回落阈值默认 2 秒**：连续 2 秒检测不到人声即回落「监听中」。该值为产品固定常量，不暴露给用户设置（与配置精简策略一致，见技术设计文档 §5）。
 - **人声判定用轻量方式（产品约束）**：判断「有没有人声」不得引入额外识别/VAD 模型，只能用轻量音频能量检测，以保证 7×24 低占用定位（技术实现细节见技术设计文档）。
 - **冷却期与静音回落已对齐（方案 A 已落地）**：进入聆听中期间暂停冷却期计时，回落由「静音 2 秒」决定。方案 A 已落地到 main.py（line 331: "方案 A：listening 期间冷却期暂停"）。
+- **聆听绝对超时兜底（30 秒）**：无论是否有声，`listening` 状态超过 30 秒强制回落 `idle`，防止高底噪环境下固定能量阈值判定"恒有声"导致状态机永不回落（唤醒一次系统失能）。
 - 状态变化通过 `/api/status` 的 `listen_state` 字段（见 §3.1）与 IPC `state_changed` 事件（见 §3.2）对外暴露，Web 管理后台与外部 UI 进程共用同一份数据。
 
 **用户感知示例：** 管理后台顶部状态灯：灰色「监听中」→ 命中后变绿色「聆听中」→ 用户说完静音 2 秒后回到灰色「监听中」。
@@ -277,6 +284,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | POST | `/api/config` | 更新配置 | 已实现 |
 | GET | `/api/wakewords` | 唤醒词列表，响应体为对象 `{"wake_words":[{name, active}]}` | 已实现 |
 | DELETE | `/api/wakewords/{name}` | 删除指定唤醒词 | 已实现 |
+| POST | `/api/wakewords/toggle` | 启用/停用唤醒词（切换 `active` 状态） | 已实现 |
 | WS | `/ws/train` | WebSocket：文本方式添加唤醒词 | 已实现 |
 | POST | `/api/transcribe` | 上传录音文件返回识别结果 | 已实现 |
 
@@ -292,8 +300,34 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | `wake_words` | 数组 | `[{name, active}]` | 当前唤醒词列表（取自 `keywords.txt`） |
 | `last_detection` | 对象或 null | `{wake_word, confidence, success, timestamp}`/`null` | 最近一次唤醒记录 |
 | `history` | 数组 | `[{wake_word, confidence, success, timestamp}, ...]` | 唤醒历史（最多 200 条） |
+| `listen_state` | 字符串 | `idle`/`listening` | 当前监听状态（见 §2.6） |
+| `dropped_frames` | 整数 | `0` | 音频队列丢帧计数（满时丢最旧帧） |
 
-> 注：`listen_state` 字段（`idle`/`listening`）已随 §2.6 实现，由 main.py 的 `_listen_state` 驱动；服务未启动（`_listener is None`）时回退 `idle`。
+> 注：服务未启动（`_listener is None`）时返回 `{"running": false, "mic": null, "last_detection": null, "listen_state": "idle"}`。
+
+#### GET /api/config（已实现）
+
+返回当前运行配置（config.yaml 合并默认值后的完整配置字典）。响应体为 JSON 对象，结构与 config.yaml 一致。
+
+#### POST /api/config（已实现）
+
+更新运行配置。采用 **白名单 deep-merge**——仅接受已知顶层键（`audio`/`buffer`/`sherpa`/`wake_word`/`ipc`/`logging` + UI 字段 `language`/`sensitivity`/`autosave`/`microphone`），未知键忽略并告警；已知 dict 键递归合并，绝不整体替换。
+
+请求：JSON 对象。支持的顶层键：
+
+| 键 | 类型 | 说明 |
+|:---|:-----|:-----|
+| `sensitivity` | 整数 1-10 | UI 映射：1→阈值 0.50（最低灵敏），10→阈值 0.10（最高灵敏），线性映射 |
+| `microphone` | 字符串 | 麦克风设备名，服务端解析为 `audio.device`（设备索引）；无效名回退自动选择 |
+| `autosave` | 布尔 | 映射为 `audio.autosave_default`，控制 `/api/transcribe` 未显式传 `keep` 时的默认落盘行为 |
+| `language` | 字符串 | 预留（当前模型固定中文），透传存储 |
+| `audio`/`buffer`/`sherpa`/`wake_word`/`ipc`/`logging` | 对象 | 直接 deep-merge 进当前配置，保留未提及的运行时键 |
+
+成功响应：`{"success": true, "message": "配置已保存"}`（含灵敏度/设备变更提示）。
+
+失败响应：`{"success": false, "error": "..."}`。
+
+> **安全约束**：历史版本整体替换曾导致 `buffer` 等运行时键丢失、唤醒链路 KeyError 静默失效（FIX-01），现已改为 deep-merge + 白名单。
 
 #### GET /api/wakewords（已实现字段）
 
@@ -313,6 +347,21 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | `wake_words` | 数组 | 唤醒词对象数组 |
 | `wake_words[].name` | 字符串 | 唤醒词显示名（取自 `keywords.txt` 中 `@` 后的文本） |
 | `wake_words[].active` | 布尔 | 是否启用（当前恒为 `true`） |
+
+#### POST /api/wakewords/toggle（已实现）
+
+启用或停用指定唤醒词。停用后该词不再触发检测（`keywords.txt` 中移除对应行），但保留配置可随时恢复。
+
+请求：JSON 对象。
+
+| 字段 | 类型 | 必填 | 说明 |
+|:-----|:-----|:-----|:-----|
+| `name` | 字符串 | 是 | 唤醒词显示名（匹配 `wakewords_state.json` 中的 `name`） |
+| `active` | 布尔 | 是 | `true`=启用，`false`=停用 |
+
+成功响应（200）：`{"success": true, "wake_words": [{name, active}, ...]}`
+
+失败响应：`{"success": false, "error": "未找到唤醒词「xxx」"}`
 
 #### POST /api/transcribe（已实现）
 

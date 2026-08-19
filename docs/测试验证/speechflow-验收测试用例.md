@@ -80,6 +80,27 @@ test: tests/test_wakewords_api.py::test_wakewords_list_shape
 
 ---
 
+## TC-2.1.4
+
+```yaml
+id: TC-2.1.4
+title: POST /api/wakewords/toggle 启用/停用唤醒词
+status: implemented
+ac: AC-2.1.2
+req: REQ-2.1,REQ-2.4
+test: tests/test_wakewords_api.py::test_wakewords_toggle
+```
+
+**步骤**：
+1. `POST /api/wakewords/toggle` 发送 `{"name": "测试词", "active": false}`；
+2. 验证响应 `{"success": true, "wake_words": [...]}` 且该词 `active=false`；
+3. 再次 `POST /api/wakewords/toggle` 发送 `{"name": "测试词", "active": true}`；
+4. 验证该词恢复 `active=true`。
+**预期**：启停切换正确，`wakewords_state.json` 与 `keywords.txt` 同步更新。
+**关联**：`TEST-2.1.4`
+
+---
+
 ## TC-2.2.1
 
 ```yaml
@@ -137,7 +158,7 @@ test: tests/test_status_api.py::test_status_fields
 ```
 
 **步骤**：以 `WebServer` 配 `_listener` 实例，调用 `get_status()`。
-**预期**：返回包含 `running`、`is_processing`、`mic`、`wake_words`、`last_detection`、`history` 六字段；
+**预期**：返回包含 `running`、`is_processing`、`mic`、`wake_words`、`last_detection`、`history`、`listen_state`、`dropped_frames` 八字段；
 `_listener is None` 时返回 `{"running": false, "mic": null, "last_detection": null}`。
 **关联**：`TEST-2.4.1`
 
