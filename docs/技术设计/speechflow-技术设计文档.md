@@ -243,22 +243,28 @@ created: 2026-07-12
 - `WakeFlowListener`：加载配置 → 初始化日志 → 启动 Web 后台 → `_init_modules()`（检测器 + IPC + 音频捕获）→ 主循环。
 - 主循环：从队列取帧 → 若 `listening` 则喂 ASR `feed_stream` 并广播 `realtime_text`、检查静音回落 → `detector.process(frame)` → 命中且 `idle` 则 `_on_wakeword_detected()`（广播、取缓冲、建 `_asr_stream`、记录历史、重置）。
 - 处理期间仍持续喂帧给检测器，仅不响应命中，避免漏检（冷却期防重触发）。
-- **已落地三状态机（方案 A，§2.2）**：唤醒后进入 `listening`（`_set_listen_state` 广播 `state_changed`、建设 `_asr_stream`），主循环持续喂帧做实时转写；静音 ≥ 2s 且展示 ≥ 0.8s 后 `_finalize_listening()` 广播 `final_text` 并回落 `idle`。冷却期（3s）在 `listening` 期间暂停计时。
+- **已落地三状态机（方案 A，§2.2）**：唤醒后进入 `listening`（`_set_listen_state` 广播 `state_changed`、建设 `_asr_stream`），主循环持续喂帧做实时转写；回落统一走 `_fallback_to_idle()`（静音 ≥ 2s 且展示 ≥ 0.8s，或聆听绝对超时 ≥ 30s——高底噪环境兜底），回落时 `_finalize_listening()` 广播 `final_text`、重置状态并 `detector.reset()` 清除 KWS 残留（FIX-03/04）。冷却期（3s）在 `listening` 期间暂停计时。
 
 ---
 
-## 5. 配置精简【已实现】
+## 5. 配置结构与修复后状态【已实现】
 
-现行 `config.yaml` 已精简为 5 行（`autosave`/`language`/`microphone`/`sensitivity`），早期的 `keywords_threshold` / `keywords_score` / 冷却相关可配项已被移除，改为 `WakeWordDetector` 构造函数顶部常量（代码注释「固定值，普通用户无需调节」）。
+> 本节承接 2026-07-10 录音转文字配置精简方案，并反映 2026-08 缺陷修复（见 §7 修复记录）。
 
-- `main.py` 创建检测器时不再传这些参数（line 179: `# threshold/keywords_score 已固化为 WakeWordDetector 类常量`）。
-- Web「⚙️ 设置」卡片已改为默认折叠置于页面底部（保留供未来扩展，当前仅展示简化后的配置项）。
-- `config.yaml` 保留结构（audio / buffer / sherpa.kws.model_dir+keywords_file / sherpa.asr.streaming_model_dir / endpoint / ipc / logging）。
-- **监听状态指示相关常量（承接需求 §2.6，固化到代码）**：
-  - `SILENCE_FALLBACK_SECONDS = 2.0`（静音回落阈值，连续静音 ≥ 2s 回落 idle）；
-  - `LISTENING_MIN_DISPLAY_SECONDS = 0.8`（聆听中最短展示 0.8s，避免鬼影闪烁）；
-  - 二者为产品固定常量，不暴露给 `config.yaml`（与阈值/分数固化策略一致）；
-  - 人声判定统一用轻量能量检测，不引入 VAD 模型，对应常量随 §2.2 状态机实现落位。
+现行 `config.yaml` 为**全量模板**（`audio` / `buffer` / `sherpa.*` / `wake_word` / `ipc` / `logging` + 设置页 UI 字段），缺失字段由 `utils/config.py` 的 `DEFAULT_CONFIG` 自动补全。相比精简方案，修复后恢复/新增以下可配项：
+
+- `wake_word.threshold`（默认 0.25）：KWS 检测阈值。设置页 `sensitivity`（1-10）经 `web/server.py _sensitivity_to_threshold` 映射写入（1→0.50，10→0.10），保存时通过 `WakeWordDetector.set_threshold()` 热更新生效——不再固化常量。
+- `audio.device`（默认 null）：麦克风设备索引。设置页 `microphone`（设备名）保存时由服务端解析为索引写入；null 表示自动探测。
+- `audio.autosave_default`（默认 false）：`/api/transcribe` 未显式传 `keep` 时的默认落盘行为（对应设置页 `autosave` 开关）。
+- `language` / `sensitivity` / `autosave` / `microphone`：设置页 UI 字段，透传存储；`language` 仍为预留参数（模型固定中文）。
+
+**配置更新安全（FIX-01）**：`POST /api/config` 采用**白名单 deep-merge**（`utils/config.py merge_config_update`），绝不整体替换——历史版本整体替换曾导致 `buffer` 等运行时键丢失、唤醒链路 KeyError 静默失效。
+
+**监听状态相关常量（固定不配置化）**：
+- `SILENCE_FALLBACK_SECONDS = 2.0`（静音回落阈值，连续静音 ≥ 2s 回落 idle）；
+- `LISTENING_MIN_DISPLAY_SECONDS = 0.8`（聆听中最短展示 0.8s）；
+- `MAX_LISTENING_SECONDS = 30.0`（聆听绝对超时兜底，防高底噪环境状态机卡死）；
+- 人声判定为**自适应底噪基线**（缓冲帧 RMS 低分位 × 2.5，下限 160），不引入 VAD 模型。
 
 ---
 
@@ -298,7 +304,13 @@ models/
 | `WS /ws/asr` 实时桥接 | §3.5、§3.1 | ✅ 已实现 | IPC `realtime_text`/`final_text`/`asr_result`/`wakeword_detected` → WS 事件 |
 | 实时转写三状态机（方案 A） | §2.2 | ✅ 已实现 | main.py 接入 ASR；`_asr_stream` + `_finalize_listening`；聆听中暂停冷却期 |
 | 监听状态指示 `listen_state` + `state_changed` | §2.2、§2.6 | ✅ 已实现 | status 含 listen_state；`_set_listen_state` 广播 state_changed |
-| 配置精简（阈值/分数/常量固化） | §5 | ✅ 已实现 | config.yaml 仅 5 行，threshold/score 已移除 |
+| 配置深化（threshold/device/autosave 可配，白名单 deep-merge） | §5 | ✅ 已修复 | 修复计划 FIX-01/05/11，见 docs/审查与修复/修复计划.md |
+| 热词热更新（增删唤醒词后联动 ASR 热词，不依赖重启） | §3.3 | ✅ 已修复 | FIX-06/09：双缓冲原子替换 recognizer，主循环空闲时执行 |
+| 状态机健壮性（自适应底噪基线 + 30s 绝对超时 + 回落 reset KWS） | §2.2 | ✅ 已修复 | FIX-03/04：`_fallback_to_idle()` 统一回落 |
+| 监听数据丢帧可观测 | §2.2 | ✅ 已修复 | FIX-08：`_dropped_frames` 计数，心跳/status 暴露 |
+| 幻影配置 UI 接线（sensitivity→阈值、microphone→设备、autosave→keep） | §5 | ✅ 已修复 | FIX-05：`set_threshold()` 热更新 + 设备名解析 |
+| 上传安全（流式计数 + 文件名消毒 + 日志脱敏） | §3.5 | ✅ 已修复 | FIX-10/22/23 |
+| 并发安全（IPC 锁 + 全局锁归实例 + stream→recognizer 快照） | §3.4 | ✅ 已修复 | FIX-07/17/06 |
 
 ---
 
