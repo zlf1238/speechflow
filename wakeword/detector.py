@@ -71,6 +71,7 @@ class WakeWordDetector:
         keywords_file: str,
         cooldown_seconds: float = None,
         num_threads: int = None,
+        threshold: float = None,
     ):
         """初始化检测器
 
@@ -79,11 +80,10 @@ class WakeWordDetector:
             keywords_file: 关键词列表文件路径（每行一个唤醒词，UTF-8）
             cooldown_seconds: 唤醒冷却期（秒），默认 3.0（固定值，普通用户无需调节）
             num_threads: 神经网络推理线程数，默认 1
-
-        异常:
-            WakeWordDetectorError: 模型加载失败
+            threshold: 检测阈值（越低越灵敏），默认 DEFAULT_THRESHOLD；
+                设置页 sensitivity 经配置映射写入，构造时读取生效
         """
-        self.threshold = self.DEFAULT_THRESHOLD
+        self.threshold = threshold if threshold is not None else self.DEFAULT_THRESHOLD
         self.keywords_score = self.DEFAULT_KEYWORDS_SCORE
         self.cooldown_seconds = cooldown_seconds or self.DEFAULT_COOLDOWN_SECONDS
         self.num_threads = num_threads or self.DEFAULT_NUM_THREADS
@@ -255,6 +255,25 @@ class WakeWordDetector:
             logger.error("关键词重新加载失败: %s", e)
             raise WakeWordDetectorError(f"关键词重新加载失败: {e}")
 
+    def set_threshold(self, threshold: float):
+        """热更新检测阈值（设置页 sensitivity 接线）
+
+        更新 self.threshold 并重建 KeywordSpotter 使其生效
+        （sherpa-onnx 阈值在构造时传入，不支持运行时修改）。
+        重建期间主循环 process() 通过锁内快照访问 spotter，不会访问半成品。
+        """
+        threshold = float(threshold)
+        if not (0.0 < threshold < 1.0):
+            raise ValueError(f"非法阈值: {threshold}（应为 0~1 之间）")
+        old = self.threshold
+        self.threshold = threshold
+        try:
+            self._create_spotter()
+            logger.info("KWS 阈值已更新: %.3f → %.3f", old, threshold)
+        except Exception as e:
+            logger.error("KWS 阈值更新失败（重建 spotter 出错）: %s", e)
+            raise WakeWordDetectorError(f"KWS 阈值更新失败: {e}")
+
     # === 废弃接口（保留方法签名，调用时提示用户使用新方式） ===
 
     def add_model(self, model_path: str):
@@ -354,8 +373,8 @@ class WakeWordDetector:
             f.write(f"\n{keyword_line}")
         logger.info("唤醒词已添加: %s (%s)", display_name, keyword_line)
 
-        # 热加载
-        self.reload_keywords()
+        # 不再在此处 reload——上层（web/server.py _sync_keywords_file）会统一调用
+        # reload_keywords() 完成一次重建，避免一次增删触发两次全量 ONNX 重建。
         return True
 
     def remove_keyword_chinese(self, chinese_text: str) -> bool:
@@ -386,7 +405,7 @@ class WakeWordDetector:
         if removed:
             # newline="\n"：Windows/WSL 统一写 LF，避免 keywords.txt 行尾被来回改写
             keywords_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8", newline="\n")
-            self.reload_keywords()
+            # 同 add：reload 统一由上层 _sync_keywords_file 负责，避免双重重建。
             logger.info("唤醒词已移除: %s", display_name)
         else:
             logger.warning("未找到唤醒词: %s", display_name)

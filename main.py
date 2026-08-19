@@ -34,9 +34,20 @@ logger = logging.getLogger("wakeflow.main")
 SILENCE_FALLBACK_SECONDS = 2.0     # 静音回落阈值：连续静音 ≥ 2s 回落 idle
 LISTENING_MIN_DISPLAY_SECONDS = 0.8  # 聆听中最短展示 0.8s，避免鬼影闪烁
 
-# 静音判定阈值（轻量能量检测，不引入 VAD 模型）
-# int16 RMS 低于此值视为静音帧
+# 聆听绝对超时兜底：无论是否有声，listening 超过该时长强制回落。
+# 防止高底噪环境下固定能量阈值判定"恒有声"导致状态机永不回落（唤醒一次系统失能）。
+MAX_LISTENING_SECONDS = 30.0
+
+# 静音判定阈值（轻量能量检测，不引入 VAD 模型）。
+# int16 RMS 低于绝对下限视为静音帧（无底噪基线时的固定阈值兜底）。
 VOICE_RMS_THRESHOLD = 200.0
+VOICE_RMS_THRESHOLD_FLOOR = 160.0  # 自适应判定下限：防止极端安静时基线过低导致误判人声
+
+# 自适应底噪判定参数：进入 listening 时取唤醒前缓冲音频的 RMS 低分位作为底噪基线，
+# 人声判定 = rms > max(noise_floor * NOISE_FLOOR_FACTOR, VOICE_RMS_THRESHOLD_FLOOR)
+NOISE_FLOOR_PROBE_SECONDS = 1.0   # 底噪采样使用的缓冲音频时长
+NOISE_FLOOR_PERCENTILE = 20       # 底噪基线取缓冲帧 RMS 的分位数（抗偶发人声/突发噪声干扰）
+NOISE_FLOOR_FACTOR = 2.5          # 人声判定倍率（高于底噪基线 2.5 倍视为人声）
 
 
 class WakeFlowListener:
@@ -61,6 +72,17 @@ class WakeFlowListener:
         self._listening_start_time: Optional[float] = None  # 进入 listening 的时间戳
         self._silence_start_time: Optional[float] = None    # 静音开始的时间戳
         self._asr_stream = None               # 实时转写 stream（listening 期间存在）
+        self._noise_floor: Optional[float] = None  # 最近一次进入 listening 时估算的底噪基线
+
+        # 音频队列丢帧计数（声卡回调线程写入，主循环心跳/status 报告）
+        self._dropped_frames = 0
+
+        # 主循环异常可观测（连续同类异常升级 critical）
+        self._consecutive_errors = 0
+        self._last_error_type: Optional[str] = None
+
+        # 热词热更新排队标志（web 端增删唤醒词后置位，主循环空闲时执行）
+        self._hotwords_pending = False
 
         # 音频帧队列（音频捕获回调 → 主循环）
         self._frame_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=100)
@@ -180,11 +202,12 @@ class WakeFlowListener:
         sample_rate = cfg["audio"]["sample_rate"]
 
         # 唤醒词检测器（sherpa-onnx KeywordSpotter）
-        # threshold/keywords_score 已固化为 WakeWordDetector 类常量（技术设计 §5）
+        # threshold 从配置读取（设置页 sensitivity 映射写入）；keywords_score 固化为类常量
         self._detector = WakeWordDetector(
             model_dir=cfg["sherpa"]["kws"]["model_dir"],
             keywords_file=cfg["sherpa"]["kws"]["keywords_file"],
             cooldown_seconds=cfg.get("wake_word", {}).get("cooldown_seconds", 3),
+            threshold=cfg.get("wake_word", {}).get("threshold"),
         )
 
         # IPC 服务器
@@ -216,11 +239,46 @@ class WakeFlowListener:
         # 写入音频缓冲区（deque 自动丢弃最旧的数据）
         self._audio_buffer.append(audio_frame)
 
-        # 放入队列（非阻塞，队列满时丢弃最旧帧）
+        # 放入队列（非阻塞，队列满时丢弃并计数——丢帧在 7×24 监听下意味着
+        # 可能漏掉唤醒词，必须可观测：心跳日志 + /api/status 报告）
         try:
             self._frame_queue.put_nowait(audio_frame)
         except queue.Full:
-            pass
+            self._dropped_frames += 1
+
+    def request_hotwords_reload(self):
+        """请求热词热更新（web 端增删/启停唤醒词后调用）
+
+        仅置位标志，实际重建由主循环在空闲（idle 且未处理）时执行，
+        避免在 Web 请求线程内执行秒级 ONNX 重建、也避免打断进行中的聆听。
+        """
+        if self._asr is None:
+            logger.info("ASR 未就绪，跳过热词热更新")
+            return
+        self._hotwords_pending = True
+        logger.info("热词热更新已排队（空闲时执行）")
+
+    def _maybe_reload_hotwords(self):
+        """主循环内执行热词热更新（每帧检查，空闲时触发）
+
+        - 仅在 idle 且未处理、ASR 就绪时尝试；
+        - reload_hotwords() 返回 False（存在活跃 stream，如文件转写进行中）
+          时保持 pending，下一帧重试；
+        - 异常时取消本次请求，避免无限重试刷日志。
+        """
+        if not self._hotwords_pending:
+            return
+        if self._listen_state != "idle" or self._is_processing or self._asr is None:
+            return
+        try:
+            ok = self._asr._engine.reload_hotwords()
+            if ok:
+                self._hotwords_pending = False
+                logger.info("热词热更新完成")
+            # ok=False：存在活跃 stream（转写进行中），保持 pending 稍后重试
+        except Exception as e:
+            logger.warning("热词热更新失败，已取消本次请求: %s", e)
+            self._hotwords_pending = False
 
     def _get_buffer_audio(self, seconds: float) -> np.ndarray:
         """从音频缓冲区取出最近 N 秒的音频"""
@@ -242,10 +300,58 @@ class WakeFlowListener:
     def _is_voice_frame(self, frame: np.ndarray) -> bool:
         """轻量能量检测判定人声帧（不引入 VAD 模型）
 
-        判定逻辑：int16 RMS > VOICE_RMS_THRESHOLD 视为有人声。
+        判定逻辑：int16 RMS 高于自适应底噪基线 × NOISE_FLOOR_FACTOR
+        （且不低于绝对下限 VOICE_RMS_THRESHOLD_FLOOR）视为人声。
+        底噪基线在每次进入 listening 时由缓冲音频估算；无基线时回退固定阈值。
+        避免固定阈值在底噪偏高环境下判定"恒有声"导致 listening 永不回落。
         """
         rms = float(np.sqrt(np.mean(frame.astype(np.float32) ** 2)))
-        return rms > VOICE_RMS_THRESHOLD
+        if self._noise_floor is not None:
+            threshold = max(
+                self._noise_floor * NOISE_FLOOR_FACTOR,
+                VOICE_RMS_THRESHOLD_FLOOR,
+            )
+        else:
+            threshold = VOICE_RMS_THRESHOLD
+        return rms > threshold
+
+    def _estimate_noise_floor(self) -> Optional[float]:
+        """用唤醒前缓冲音频估算底噪基线（帧 RMS 低分位，抗偶发人声/突发噪声干扰）
+
+        返回 None 表示无法估算（缓冲为空等），调用方回退固定阈值。
+        """
+        if not self._audio_buffer:
+            return None
+        try:
+            frames = list(self._audio_buffer)
+            rms_values = [
+                float(np.sqrt(np.mean(f.astype(np.float32) ** 2)))
+                for f in frames
+                if f.size
+            ]
+            if not rms_values:
+                return None
+            return float(np.percentile(rms_values, NOISE_FLOOR_PERCENTILE))
+        except Exception as e:
+            logger.warning("底噪基线估算失败，回退固定阈值: %s", e)
+            return None
+
+    def _fallback_to_idle(self):
+        """统一回落逻辑：结束聆听 → 重置状态 → 复位 KWS 残留
+
+        所有回落路径（静音超时 / 聆听绝对超时 / 队列空时检查）必须走此方法，
+        确保 detector.reset() 被调用，防止 KWS stream 残留 listening 期间语音特征
+        导致"刚回落又被误唤醒"的循环。
+        """
+        self._finalize_listening()
+        self._set_listen_state("idle")
+        self._silence_start_time = None
+        self._listening_start_time = None
+        if self._detector is not None:
+            try:
+                self._detector.reset()
+            except Exception as e:
+                logger.warning("回落时 KWS stream 重置失败: %s", e)
 
     def _set_listen_state(self, state: str, wake_word: Optional[str] = None):
         """设置监听状态并广播 state_changed 事件
@@ -290,9 +396,12 @@ class WakeFlowListener:
                     qsize = self._frame_queue.qsize()
                     buf_frames = len(self._audio_buffer)
                     buf_seconds = buf_frames * len(frame) / 16000 if buf_frames > 0 else 0
-                    logger.info("心跳: 帧#%d, 队列=%d, 缓冲帧=%d (%.1fs), 状态=%s, 处理中=%s",
+                    logger.info("心跳: 帧#%d, 队列=%d, 缓冲帧=%d (%.1fs), 状态=%s, 处理中=%s, 丢帧=%d",
                                 frame_count, qsize, buf_frames, buf_seconds,
-                                self._listen_state, self._is_processing)
+                                self._listen_state, self._is_processing, self._dropped_frames)
+
+                # 热词热更新（空闲时执行，不打断聆听）
+                self._maybe_reload_hotwords()
 
                 # ── 监听状态回落逻辑 ──
                 if self._listen_state == "listening":
@@ -325,10 +434,14 @@ class WakeFlowListener:
 
                         if elapsed_silence >= SILENCE_FALLBACK_SECONDS \
                            and elapsed_display >= LISTENING_MIN_DISPLAY_SECONDS:
-                            self._finalize_listening()
-                            self._set_listen_state("idle")
-                            self._silence_start_time = None
-                            self._listening_start_time = None
+                            self._fallback_to_idle()
+
+                    # 绝对超时兜底：无论是否有声，聆听超时强制回落（防状态机卡死）
+                    if self._listen_state == "listening" and self._listening_start_time is not None:
+                        elapsed_listening = time.time() - self._listening_start_time
+                        if elapsed_listening >= MAX_LISTENING_SECONDS:
+                            logger.warning("聆听超时 %.0fs，强制回落 idle", elapsed_listening)
+                            self._fallback_to_idle()
 
                 # ── 唤醒词检测 ──
                 # 无论是否正在处理，都持续把音频喂给检测器
@@ -339,23 +452,46 @@ class WakeFlowListener:
                     self._on_wakeword_detected(wake_word, confidence)
 
             except Exception as e:
-                logger.error("主循环异常: %s", e, exc_info=True)
+                # 可观测性：附加状态上下文；同一异常连续多次升级为 critical
+                error_type = type(e).__name__
+                if error_type == self._last_error_type:
+                    self._consecutive_errors += 1
+                else:
+                    self._last_error_type = error_type
+                    self._consecutive_errors = 1
+                log_fn = logger.critical if self._consecutive_errors >= 3 else logger.error
+                suffix = (
+                    f"（连续 {self._consecutive_errors} 次同类异常，请检查配置/音频链路）"
+                    if self._consecutive_errors >= 3 else ""
+                )
+                log_fn("主循环异常: %s (类型=%s, 状态=%s, 处理中=%s, 帧#%d)%s",
+                       e, error_type, self._listen_state, self._is_processing,
+                       frame_count, suffix, exc_info=True)
 
     def _check_listening_fallback(self):
-        """检查 listening 状态是否超时回落（用于帧队列空时也能回落）"""
+        """检查 listening 状态是否超时回落（用于帧队列空时也能回落）
+
+        两条回落路径（都走 _fallback_to_idle 统一封装）：
+          1. 静音超时：有静音计时且持续静音 ≥ SILENCE_FALLBACK_SECONDS；
+          2. 绝对超时：listening 总时长 ≥ MAX_LISTENING_SECONDS（无论是否有声，
+             防高底噪环境下恒有声导致状态机永不回落）。
+        """
         if self._listen_state != "listening":
             return
 
-        if self._silence_start_time is not None:
-            elapsed_silence = time.time() - self._silence_start_time
-            elapsed_display = time.time() - self._listening_start_time
+        now = time.time()
+        elapsed_display = now - self._listening_start_time
+        if elapsed_display < LISTENING_MIN_DISPLAY_SECONDS:
+            return
 
-            if elapsed_silence >= SILENCE_FALLBACK_SECONDS \
-               and elapsed_display >= LISTENING_MIN_DISPLAY_SECONDS:
-                self._finalize_listening()
-                self._set_listen_state("idle")
-                self._silence_start_time = None
-                self._listening_start_time = None
+        if self._silence_start_time is not None:
+            if now - self._silence_start_time >= SILENCE_FALLBACK_SECONDS:
+                self._fallback_to_idle()
+                return
+
+        if elapsed_display >= MAX_LISTENING_SECONDS:
+            logger.warning("聆听超时 %.0fs（队列空闲检查），强制回落 idle", elapsed_display)
+            self._fallback_to_idle()
 
     def _finalize_listening(self):
         """结束一次 listening 周期的实时转写，广播最终文本并释放 stream
@@ -417,6 +553,14 @@ class WakeFlowListener:
         self._set_listen_state("listening", wake_word=wake_word)
         self._listening_start_time = time.time()
         self._silence_start_time = None  # 进入 listening 时重置静音计时
+
+        # 估算底噪基线（自适应人声判定；估算失败回退固定阈值，不影响主流程）
+        self._noise_floor = self._estimate_noise_floor()
+        if self._noise_floor is not None:
+            threshold = max(self._noise_floor * NOISE_FLOOR_FACTOR,
+                            VOICE_RMS_THRESHOLD_FLOOR)
+            logger.info("底噪基线 RMS=%.1f，本次聆听人声判定阈值=%.1f",
+                        self._noise_floor, threshold)
 
         # 记录唤醒历史
         record = {

@@ -15,6 +15,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "sample_rate": 16000,
         "bit_depth": 16,
         "channels": 1,
+        # 麦克风设备索引（None=自动探测）。由设置页 microphone（设备名）解析写入，
+        # 同时也是 AudioCapture 的 device 参数来源。
+        "device": None,
+        # /api/transcribe 未显式传 keep 时的默认保存行为（对应设置页 autosave 开关）
+        "autosave_default": False,
     },
     "buffer": {
         "pre_trigger_seconds": 3,
@@ -37,7 +42,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "wake_word": {
         "models": [],
-        "threshold": 0.7,
+        # KWS 检测阈值：与 WakeWordDetector.DEFAULT_THRESHOLD 一致；
+        # 设置页 sensitivity（1-10）映射写入，main.py 构造检测器时读取。
+        "threshold": 0.25,
         "cooldown_seconds": 3,
     },
 
@@ -127,6 +134,38 @@ def _deep_merge(base: dict, override: dict) -> dict:
         else:
             base[key] = value
     return base
+
+
+# 设置页（POST /api/config）允许更新/保存的顶层键白名单：
+#   - 功能键（audio/buffer/sherpa/wake_word/ipc/logging）：deep-merge 进当前配置，
+#     防止整体替换丢失运行时键（曾导致唤醒链路 KeyError 静默失效）；
+#   - UI 展示键（language/sensitivity/autosave/microphone）：透传存储，
+#     由 web/server.py update_config 做功能接线（sensitivity→阈值、microphone→设备等）。
+CONFIG_UPDATE_ALLOWED_KEYS = {
+    "audio", "buffer", "sherpa", "wake_word", "ipc", "logging",
+    "language", "sensitivity", "autosave", "microphone",
+}
+
+
+def merge_config_update(current: dict, update: dict) -> dict:
+    """把设置页提交的字段 deep-merge 进当前配置，返回合并后的新配置
+
+    - 仅接受白名单内顶层键，未知键忽略并告警（防任意环境污染）
+    - 已知 dict 键递归合并，绝不整体替换
+    - 不修改入参（deepcopy 后合并）
+    """
+    merged = copy.deepcopy(current)
+    for key, value in update.items():
+        if key not in CONFIG_UPDATE_ALLOWED_KEYS:
+            logging.getLogger("wakeflow.config").warning(
+                "配置更新忽略未知键: %s", key
+            )
+            continue
+        if key in merged and isinstance(merged[key], dict) and isinstance(value, dict):
+            _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def _validate_config(config: dict[str, Any]) -> None:

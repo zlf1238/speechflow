@@ -38,6 +38,29 @@ VALID_SOURCE = {"web", "service"}
 VALID_KEEP = {"true", "false"}
 
 
+def _sensitivity_to_threshold(sensitivity: float) -> float:
+    """sensitivity（UI 1-10）→ KWS 阈值（0.50~0.10，越低越灵敏）
+
+    设置页"唤醒灵敏度"滑块接线：1→0.50，10→0.10，线性映射并截断到 [0.05, 0.5]。
+    """
+    s = max(1.0, min(10.0, float(sensitivity)))
+    return round(0.5 - (s - 1.0) * (0.4 / 9.0), 3)
+
+
+def _resolve_microphone_device(name: str) -> Optional[int]:
+    """按设备名称解析 sounddevice 输入设备索引；解析失败返回 None（自动选择）"""
+    if not name or not name.strip():
+        return None
+    try:
+        import sounddevice as sd
+        for i, dev in enumerate(sd.query_devices()):
+            if dev["name"] == name.strip() and dev.get("max_input_channels", 0) > 0:
+                return i
+    except Exception as e:
+        logger.warning("解析麦克风设备失败，回退自动选择: %s", e)
+    return None
+
+
 def _parse_keywords_raw() -> list[dict]:
     """解析 keywords.txt 为 [{name, line}]（不含 active），line 为文件原始行"""
     keywords_file = KEYWORDS_FILE
@@ -108,6 +131,12 @@ def _sync_keywords_file(items: list[dict]):
             _listener._detector.reload_keywords()
         except Exception as e:
             logger.error("关键词热加载失败: %s", e)
+    # 请求热词热更新（ASR 热词文件与唤醒词联动；主循环空闲时重建 recognizer）
+    if _listener is not None:
+        try:
+            _listener.request_hotwords_reload()
+        except Exception as e:
+            logger.warning("请求热词热更新失败: %s", e)
 
 
 def _wakewords_for_api() -> list[dict]:
@@ -186,6 +215,7 @@ class WebServer:
                 "last_detection": getattr(_listener, "_last_detection", None),
                 "history": list(getattr(_listener, "_detection_history", [])),
                 "listen_state": getattr(_listener, "_listen_state", "idle"),
+                "dropped_frames": getattr(_listener, "_dropped_frames", 0),
             }
 
         @app.get("/api/config")
@@ -198,17 +228,59 @@ class WebServer:
 
         @app.post("/api/config")
         async def update_config(data: dict):
-            """更新配置"""
+            """更新配置（deep-merge + 设置项接线，绝不整体替换）
+
+            1. 白名单 deep-merge，保留 buffer/sherpa 等运行时键
+               （曾因整体替换导致唤醒链路 KeyError 静默失效，见 FIX-01）；
+            2. sensitivity（UI 1-10）→ wake_word.threshold，并热更新 KWS；
+            3. microphone（设备名）→ audio.device（索引）；
+            4. autosave → audio.autosave_default（transcribe 默认 keep）。
+            """
             global _listener
             if _listener is None:
                 return {"success": False, "error": "服务未启动"}
 
             try:
-                from utils.config import save_config
-                save_config(_listener._config_path, data)
-                _listener.config = data
+                from utils.config import save_config, merge_config_update
+
+                merged = merge_config_update(_listener.config, data)
+                notes: list[str] = []
+
+                # sensitivity（UI 1-10）→ KWS 阈值
+                if "sensitivity" in data:
+                    threshold = _sensitivity_to_threshold(data["sensitivity"])
+                    merged.setdefault("wake_word", {})["threshold"] = threshold
+
+                # microphone（设备名）→ audio.device（索引）
+                if "microphone" in data:
+                    dev_index = _resolve_microphone_device(data["microphone"] or "")
+                    merged.setdefault("audio", {})["device"] = dev_index
+
+                # autosave → transcribe 默认 keep
+                if "autosave" in data:
+                    merged.setdefault("audio", {})["autosave_default"] = bool(data["autosave"])
+
+                save_config(_listener._config_path, merged)
+                _listener.config = merged
                 logger.info("配置已更新")
-                return {"success": True}
+
+                # 立即应用 KWS 阈值（热更新；失败不阻断保存）
+                if "sensitivity" in data and _listener._detector is not None:
+                    try:
+                        new_threshold = merged["wake_word"]["threshold"]
+                        _listener._detector.set_threshold(new_threshold)
+                        notes.append(f"唤醒灵敏度已生效（阈值 {new_threshold}）")
+                    except Exception as e:
+                        logger.warning("KWS 阈值热更新失败: %s", e)
+
+                # 设备变更需重启音频捕获才能生效
+                if "microphone" in data:
+                    notes.append("麦克风变更将在音频重启后生效")
+
+                message = "配置已保存"
+                if notes:
+                    message += "；" + "；".join(notes)
+                return {"success": True, "message": message}
             except Exception as e:
                 logger.error("配置更新失败: %s", e)
                 return {"success": False, "error": str(e)}
@@ -356,12 +428,16 @@ class WebServer:
                 raise HTTPException(status_code=503, detail="识别引擎未就绪（模型加载失败或尚未初始化）")
 
             # ── 6. 转写 ──
+            # keep：显式传 true/false 时以请求为准；未显式开启时取设置页 autosave 默认值
+            keep_flag = (keep == "true")
+            if not keep_flag and _listener is not None:
+                keep_flag = bool(_listener.config.get("audio", {}).get("autosave_default", False))
             try:
                 result = _asr.transcribe_bytes(
                     raw=raw,
                     preprocess=preprocess,
                     source=source,
-                    keep=(keep == "true"),
+                    keep=keep_flag,
                     original_name=filename,
                 )
             except DecodeError as e:

@@ -14,6 +14,7 @@ import json
 import logging
 import socket
 import threading
+import time
 from typing import Any
 
 logger = logging.getLogger("wakeflow.ipc")
@@ -21,6 +22,10 @@ logger = logging.getLogger("wakeflow.ipc")
 
 class IPCServer:
     """IPC 服务器，在后台线程中接受客户端连接并广播事件"""
+
+    # 客户端 socket 收发超时：慢客户端（只连不发/半开连接）sendall 超时被剔除，
+    # 避免阻塞主循环的广播调用方。
+    CLIENT_SOCKET_TIMEOUT = 2.0
 
     def __init__(self, port: int = 19530):
         self.port = port
@@ -65,13 +70,15 @@ class IPCServer:
     def stop(self):
         """停止服务"""
         self._running = False
-        # 关闭所有客户端连接
-        for c in self._clients:
+        # 关闭所有客户端连接（锁内快照 + 清空，避免与 accept/broadcast 竞态）
+        with self._lock:
+            clients = list(self._clients)
+            self._clients.clear()
+        for c in clients:
             try:
                 c.close()
             except Exception:
                 pass
-        self._clients.clear()
         try:
             self._server.close()
         except Exception:
@@ -85,7 +92,7 @@ class IPCServer:
             event: 事件字典，必须包含 "event" 字段
         """
         message = (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
-        # ── 进程内订阅者（同步回调）──
+        # ── 进程内订阅者（同步回调；锁内仅拷贝列表，回调在锁外执行）──
         with self._lock:
             subscribers = list(self._subscribers)
         for cb in subscribers:
@@ -93,30 +100,41 @@ class IPCServer:
                 cb(event)
             except Exception as e:
                 logger.warning("IPC 订阅回调异常: %s", e)
-        # ── TCP 客户端广播 ──
+        # ── TCP 客户端广播（锁内快照列表，锁外逐个发送，避免持锁阻塞与遍历竞态）──
+        with self._lock:
+            clients = list(self._clients)
         dead: list[socket.socket] = []
-        for c in self._clients:
+        for c in clients:
             try:
                 c.sendall(message)
             except Exception:
                 dead.append(c)
-        # 清理已断开的客户端
-        for c in dead:
-            self._clients.remove(c)
-            try:
-                c.close()
-            except Exception:
-                pass
+        # 清理已断开的客户端（锁内移除；stop() 已清空时忽略 ValueError）
+        if dead:
+            with self._lock:
+                for c in dead:
+                    try:
+                        self._clients.remove(c)
+                    except ValueError:
+                        pass
+                    try:
+                        c.close()
+                    except Exception:
+                        pass
 
     def _accept_loop(self):
         """后台线程：持续接受客户端连接"""
         while self._running:
             try:
                 conn, addr = self._server.accept()
-                self._clients.append(conn)
+                conn.settimeout(self.CLIENT_SOCKET_TIMEOUT)
+                with self._lock:
+                    self._clients.append(conn)
                 logger.debug("IPC 客户端已连接: %s", addr)
             except socket.timeout:
                 continue
             except Exception as e:
                 if self._running:
                     logger.warning("IPC 接受连接异常: %s", e)
+                    # 非超时异常（如瞬时 fd 耗尽）防 busy-loop：短暂退避
+                    time.sleep(0.1)

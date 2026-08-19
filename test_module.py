@@ -84,7 +84,7 @@ class TestConfig(unittest.TestCase):
         config = load_config(self.config_path)
         self.assertEqual(config["audio"]["sample_rate"], 16000)
         self.assertEqual(config["buffer"]["pre_trigger_seconds"], 3)
-        self.assertEqual(config["wake_word"]["threshold"], 0.7)
+        self.assertEqual(config["wake_word"]["threshold"], 0.25)
         self.assertEqual(config["ipc"]["port"], 19530)
 
     def test_配置文件不存在(self):

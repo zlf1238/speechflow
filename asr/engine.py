@@ -223,39 +223,22 @@ class ASREngine:
             if not Path(p).exists():
                 raise RuntimeError(f"ASR 模型文件不存在: {p}")
 
+        # 保存构造期参数，供热词热更新（reload_hotwords）重建 recognizer 使用
+        self._endpoint_config = dict(endpoint_config or {})
+        self._hotwords_score = float(hotwords_score or 0)
+
+        # recognizer 原子替换锁 + 活跃 stream 注册表（stream → 创建它的 recognizer 快照）。
+        # 热词热更新仅在无活跃 stream 时替换 recognizer，杜绝旧 stream 与新 recognizer 错配。
+        self._recognizer_lock = threading.Lock()
+        self._stream_recognizers: dict = {}
+
         # 构造 OnlineRecognizer
         # sherpa-onnx >= 1.10 使用 from_transducer 类方法（不再接受 __init__ 直接传参）
-        # 热词：由唤醒词状态自动生成，提升同音词命中（小新/小心）；增删唤醒词后重启生效
+        # 热词：由唤醒词状态自动生成，提升同音词命中（小新/小心）；增删唤醒词后可通过
+        # reload_hotwords() 热更新（不再依赖重启）
         # 注意：sherpa-onnx 要求热词必须搭配 modified_beam_search，无热词时保持 greedy_search 原行为
         hotwords_file = _build_hotwords_file()
-        hotwords_score = float(hotwords_score or 0)
-        decoding_method = "modified_beam_search" if hotwords_file else "greedy_search"
-        try:
-            self._recognizer = sherpa_onnx.OnlineRecognizer.from_transducer(
-                tokens=self._tokens,
-                encoder=self._encoder,
-                decoder=self._decoder,
-                joiner=self._joiner,
-                num_threads=1,
-                sample_rate=16000,
-                feature_dim=80,
-                enable_endpoint_detection=True,
-                rule1_min_trailing_silence=endpoint_config.get(
-                    "rule1_min_trailing_silence", 2.4
-                ),
-                rule2_min_trailing_silence=endpoint_config.get(
-                    "rule2_min_trailing_silence", 1.2
-                ),
-                rule3_min_utterance_length=endpoint_config.get(
-                    "rule3_min_utterance_length", 300
-                ),
-                provider="cpu",
-                decoding_method=decoding_method,
-                hotwords_file=hotwords_file,
-                hotwords_score=hotwords_score,
-            )
-        except Exception as e:
-            raise RuntimeError(f"OnlineRecognizer 创建失败: {e}")
+        self._recognizer = self._create_recognizer(hotwords_file, self._hotwords_score)
 
         # ── 标点恢复模型（缺失/失败自动降级，不阻断 ASR）──
         self._punct: Optional[Any] = None
@@ -283,12 +266,85 @@ class ASREngine:
 
         logger.info("ASR 引擎初始化完成 (模型: %s)", model_dir)
 
+    def _create_recognizer(self, hotwords_file: Optional[str], hotwords_score: float):
+        """构造 OnlineRecognizer（sherpa-onnx 热词在构造时读取文件，不支持热更新）
+
+        热词热更新（reload_hotwords）通过重建 recognizer 实现；本方法同时被
+        __init__ 与 reload_hotwords 使用，保证两份路径构造参数一致。
+        """
+        import sherpa_onnx
+
+        decoding_method = "modified_beam_search" if hotwords_file else "greedy_search"
+        try:
+            return sherpa_onnx.OnlineRecognizer.from_transducer(
+                tokens=self._tokens,
+                encoder=self._encoder,
+                decoder=self._decoder,
+                joiner=self._joiner,
+                num_threads=1,
+                sample_rate=16000,
+                feature_dim=80,
+                enable_endpoint_detection=True,
+                rule1_min_trailing_silence=self._endpoint_config.get(
+                    "rule1_min_trailing_silence", 2.4
+                ),
+                rule2_min_trailing_silence=self._endpoint_config.get(
+                    "rule2_min_trailing_silence", 1.2
+                ),
+                rule3_min_utterance_length=self._endpoint_config.get(
+                    "rule3_min_utterance_length", 300
+                ),
+                provider="cpu",
+                decoding_method=decoding_method,
+                hotwords_file=hotwords_file,
+                hotwords_score=hotwords_score,
+            )
+        except Exception as e:
+            raise RuntimeError(f"OnlineRecognizer 创建失败: {e}")
+
+    def reload_hotwords(self) -> bool:
+        """热词热更新：重建热词文件并原子替换 recognizer
+
+        安全约束：
+          - 仅在没有活跃 stream（实时聆听或文件转写进行中）时替换，避免旧 stream
+            与新 recognizer 错配。返回 False 表示存在活跃 stream，调用方应稍后重试；
+          - 构建新 recognizer 耗时（秒级 ONNX 图构建），在锁外执行；锁内仅原子替换
+            引用，并在构建期间若出现新活跃 stream 则放弃替换（保持旧 recognizer）。
+        """
+        with self._recognizer_lock:
+            if self._stream_recognizers:
+                return False
+            hotwords_file = _build_hotwords_file()
+
+        new_recognizer = self._create_recognizer(hotwords_file, self._hotwords_score)
+
+        with self._recognizer_lock:
+            if self._stream_recognizers:
+                # 构建期间出现了新活跃 stream（用户恰好唤醒/转写）——放弃替换，稍后重试
+                logger.info("热词热更新放弃：构建期间出现活跃 stream")
+                return False
+            self._recognizer = new_recognizer
+
+        logger.info("热词热更新完成 (hotwords_file=%s)", hotwords_file or "(无热词)")
+        return True
+
     def create_stream(self):
         """为实时转写创建独立的 sherpa-onnx stream 实例
 
-        实时路径不走预处理层（见 §3.7 边界说明）。
+        返回的 stream 与创建它的 recognizer 快照绑定（登记进活跃集合），
+        热词热更新重建 recognizer 不会影响已创建 stream 的继续使用；
+        调用方通过 feed_stream/finalize_stream 操作该 stream。
         """
-        return self._recognizer.create_stream()
+        with self._recognizer_lock:
+            recognizer = self._recognizer
+            stream = recognizer.create_stream()
+            self._stream_recognizers[stream] = recognizer
+        return stream
+
+    def _recognizer_for(self, stream):
+        """返回创建该 stream 的 recognizer 快照（活跃 stream 专属，防热更新后错配）"""
+        with self._recognizer_lock:
+            return self._stream_recognizers.get(stream) or self._recognizer
 
     def feed_stream(self, stream, pcm_chunk: np.ndarray) -> str:
         """向实时 stream 喂入一段 PCM 并取部分（实时）识别结果
@@ -309,20 +365,29 @@ class ASREngine:
         else:
             samples = pcm_chunk.astype(np.float32) / 32768.0
 
+        recognizer = self._recognizer_for(stream)
         stream.accept_waveform(16000, samples)
-        while self._recognizer.is_ready(stream):
-            self._recognizer.decode_stream(stream)
+        while recognizer.is_ready(stream):
+            recognizer.decode_stream(stream)
 
-        result = self._recognizer.get_result(stream)
+        result = recognizer.get_result(stream)
         return result.strip() if isinstance(result, str) else result.text.strip()
 
     def finalize_stream(self, stream) -> str:
-        """结束一段实时识别，取最终文本（含尾部不足一帧的残余）"""
-        # 标记输入结束并清空内部状态，确保取到尾部结果
-        while self._recognizer.is_ready(stream):
-            self._recognizer.decode_stream(stream)
-        result = self._recognizer.get_result(stream)
-        return result.strip() if isinstance(result, str) else result.text.strip()
+        """结束一段实时识别，取最终文本（含尾部不足一帧的残余）
+
+        同时把该 stream 从活跃集合注销，允许热词热更新后续执行。
+        """
+        recognizer = self._stream_recognizers.pop(stream, None) or self._recognizer
+        try:
+            # 标记输入结束并清空内部状态，确保取到尾部结果
+            while recognizer.is_ready(stream):
+                recognizer.decode_stream(stream)
+            result = recognizer.get_result(stream)
+            return result.strip() if isinstance(result, str) else result.text.strip()
+        finally:
+            # 防御：异常路径也确保注销，避免活跃集合残留阻塞热词热更新
+            self._stream_recognizers.pop(stream, None)
 
     def add_punctuation(self, text: str) -> str:
         """为无标点文本恢复标点（sherpa-onnx CT-Transformer 模型）
@@ -402,42 +467,49 @@ class ASREngine:
         if pcm.ndim > 1:
             pcm = pcm.mean(axis=1)
 
-        # 5. 分块喂数据给 ASR
-        stream = self._recognizer.create_stream()
+        # 5. 分块喂数据给 ASR（使用 recognizer 快照 + 活跃 stream 注册，
+        #    与热词热更新 reload_hotwords 并发安全：转写期间不会替换 recognizer）
+        with self._recognizer_lock:
+            recognizer = self._recognizer
+            stream = recognizer.create_stream()
+            self._stream_recognizers[stream] = recognizer
+        try:
+            # sherpa-onnx 期望 float32，归一化到 [-1, 1]
+            if pcm.dtype != np.float32:
+                pcm_float = pcm.astype(np.float32)
+                if pcm.dtype == np.int16:
+                    pcm_float = pcm_float / 32768.0
+                elif pcm.dtype == np.int32:
+                    pcm_float = pcm_float / 2147483648.0
+            else:
+                pcm_float = pcm
+                # 兜底：如果 float32 值域超出 [-1,1]，做归一化
+                if abs(pcm_float.max()) > 1.0 or abs(pcm_float.min()) > 1.0:
+                    peak = max(abs(pcm_float.max()), abs(pcm_float.min()))
+                    pcm_float = pcm_float / peak
 
-        # sherpa-onnx 期望 float32，归一化到 [-1, 1]
-        if pcm.dtype != np.float32:
-            pcm_float = pcm.astype(np.float32)
-            if pcm.dtype == np.int16:
-                pcm_float = pcm_float / 32768.0
-            elif pcm.dtype == np.int32:
-                pcm_float = pcm_float / 2147483648.0
-        else:
-            pcm_float = pcm
-            # 兜底：如果 float32 值域超出 [-1,1]，做归一化
-            if abs(pcm_float.max()) > 1.0 or abs(pcm_float.min()) > 1.0:
-                peak = max(abs(pcm_float.max()), abs(pcm_float.min()))
-                pcm_float = pcm_float / peak
+            # 分块喂帧（0.5s/块 = 8000 samples @ 16kHz）
+            chunk_size = int(0.5 * sample_rate)
+            offset = 0
+            while offset < len(pcm_float):
+                chunk = pcm_float[offset : offset + chunk_size]
+                stream.accept_waveform(sample_rate, chunk)
+                offset += chunk_size
 
-        # 分块喂帧（0.5s/块 = 8000 samples @ 16kHz）
-        chunk_size = int(0.5 * sample_rate)
-        offset = 0
-        while offset < len(pcm_float):
-            chunk = pcm_float[offset : offset + chunk_size]
-            stream.accept_waveform(sample_rate, chunk)
-            offset += chunk_size
+                # 每喂一块后尝试解码
+                while recognizer.is_ready(stream):
+                    recognizer.decode_stream(stream)
 
-            # 每喂一块后尝试解码
-            while self._recognizer.is_ready(stream):
-                self._recognizer.decode_stream(stream)
+            # 最后一次解码（取尾部结果）
+            while recognizer.is_ready(stream):
+                recognizer.decode_stream(stream)
 
-        # 最后一次解码（取尾部结果）
-        while self._recognizer.is_ready(stream):
-            self._recognizer.decode_stream(stream)
-
-        # 获取最终文字（sherpa-onnx >= 1.10 的 get_result 直接返回 str）
-        result = self._recognizer.get_result(stream)
-        text = result.strip() if isinstance(result, str) else result.text.strip()
+            # 获取最终文字（sherpa-onnx >= 1.10 的 get_result 直接返回 str）
+            result = recognizer.get_result(stream)
+            text = result.strip() if isinstance(result, str) else result.text.strip()
+        finally:
+            # 无论成功失败都注销活跃 stream，不阻塞后续热词热更新
+            self._stream_recognizers.pop(stream, None)
 
         # 5.5 标点恢复（缺失/异常时自动降级，不影响结果返回）
         text = self.add_punctuation(text)
