@@ -35,8 +35,8 @@ _ERR_UPDATE_CLASSIFIER = (
 
 logger = logging.getLogger("wakeword.detector")
 
-# 项目根目录：基于本文件位置计算，避免 Windows/WSL 因工作目录不同而找不到文件
-ROOT_DIR = Path(__file__).resolve().parent.parent
+# 项目根目录：统一从 utils.paths 引用（目录结构调整只改一处）
+from utils.paths import PROJECT_ROOT as ROOT_DIR
 
 # 多音字/专名读音纠正表：pypinyin 默认可能给出错误声调或读音，
 # 这里强制覆盖为唤醒词场景下的正确读音。例如"肖"作人名/昵称读第一声 xiāo，
@@ -181,23 +181,23 @@ class WakeWordDetector:
 
         self._frame_counter += 1
 
-        # 每 100 帧打印音频 RMS，确认音频流正常
-        if self._frame_counter % 100 == 0:
+        # 每 1000 帧打印音频 RMS（降频避免 7×24 刷屏；DEBUG 级别）
+        if self._frame_counter % 1000 == 0:
             rms = float(np.sqrt(np.mean(audio_frame.astype(np.float32) ** 2)))
-            logger.info("KWS 帧 #%d: RMS=%.1f, 帧长=%d", self._frame_counter, rms, len(audio_frame))
+            logger.debug("KWS 帧 #%d: RMS=%.1f, 帧长=%d", self._frame_counter, rms, len(audio_frame))
 
-        # sherpa-onnx 期望 float32 类型
-        if audio_frame.dtype != np.float32:
-            samples = audio_frame.astype(np.float32)
-        else:
-            samples = audio_frame
-
-        # 送入 KWS（int16 需归一化到 [-1,1]，sherpa-onnx fbank 要求此范围）
+        # sherpa-onnx 期望 float32 且值域 [-1,1]（fbank 要求）：
+        #  int16 → 归一化到 [-1,1]；float32 → 仅当超出 [-1,1] 时按 int16 量级归一
         if audio_frame.dtype == np.int16:
             samples = audio_frame.astype(np.float32) / 32768.0
         elif audio_frame.dtype == np.float32:
-            # 兼容"已归一化"与"int16 量级的 float"两种情况
-            samples = audio_frame if audio_frame.max() <= 1.0 else audio_frame / 32768.0
+            if audio_frame.size == 0:
+                samples = audio_frame
+            elif audio_frame.max() <= 1.0 and audio_frame.min() >= -1.0:
+                samples = audio_frame
+            else:
+                # 兼容"int16 量级的 float"：按 int16 峰值归一
+                samples = audio_frame / 32768.0
         else:
             samples = audio_frame.astype(np.float32) / 32768.0
         # 取一份一致的 spotter/stream 引用，避免与 reload_keywords 并发竞争

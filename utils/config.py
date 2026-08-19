@@ -8,7 +8,7 @@ from typing import Any
 
 import yaml
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
+from utils.paths import PROJECT_ROOT as ROOT_DIR
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "audio": {

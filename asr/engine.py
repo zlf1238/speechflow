@@ -15,6 +15,7 @@ import re
 import shutil
 import threading
 import time
+import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -22,14 +23,13 @@ from typing import Optional
 import numpy as np
 
 from asr.exceptions import DecodeError
+from utils.paths import PROJECT_ROOT as ROOT_DIR
 
 logger = logging.getLogger("asr.engine")
 
-# 项目根目录：基于本文件位置计算，避免 Windows/WSL 因工作目录不同而找不到文件
-ROOT_DIR = Path(__file__).resolve().parent.parent
-
-# 串行锁：同一时刻只允许一个转写任务（FastAPI 线程池与主循环线程分离，不阻塞 KWS）
-_transcribe_lock = threading.Lock()
+# 转写文本日志脱敏：默认不打印全文（仅长度）。
+# 排查问题时设环境变量 SPEECHFLOW_LOG_TEXT=1 打印前 50 字。
+_LOG_TRANSCRIPTION_TEXT = os.environ.get("SPEECHFLOW_LOG_TEXT", "0") == "1"
 
 # uploads/ 清理相关常量
 UPLOADS_DIR = str(ROOT_DIR / "uploads")
@@ -118,9 +118,16 @@ def _start_daily_cleanup_timer():
     interval = (next_run - now).total_seconds()
 
     def _timer_task():
-        _cleanup_uploads_once()
-        # 递归注册下一次
-        _start_daily_cleanup_timer()
+        try:
+            _cleanup_uploads_once()
+        except Exception as e:
+            logger.warning("uploads 清理任务异常（不影响下次注册）: %s", e)
+        finally:
+            # 递归注册下一次——确保清理异常也不会使定时器链断裂
+            try:
+                _start_daily_cleanup_timer()
+            except Exception as e:
+                logger.error("重新注册清理定时器失败，清理链终止: %s", e)
 
     timer = threading.Timer(interval, _timer_task)
     timer.daemon = True
@@ -148,8 +155,11 @@ def save_upload(raw: bytes, source: str, original_name: str) -> Optional[str]:
         dest_dir = Path(UPLOADS_DIR) / date_str
         dest_dir.mkdir(parents=True, exist_ok=True)
 
-        # 构造安全文件名（避免路径穿越）
-        safe_name = Path(original_name).name
+        # 构造安全文件名：NFKC 规范化 + 剥离路径分量（防目录穿越）+ 过滤控制字符
+        safe_name = unicodedata.normalize("NFKC", Path(original_name).name or "")
+        safe_name = re.sub(r"[\x00-\x1f\x7f/\\]", "_", safe_name).strip().strip(".")
+        if not safe_name:
+            safe_name = "unnamed"
         dest_name = f"{source}_{timestamp}_{safe_name}"
         dest_path = dest_dir / dest_name
 
@@ -231,6 +241,10 @@ class ASREngine:
         # 热词热更新仅在无活跃 stream 时替换 recognizer，杜绝旧 stream 与新 recognizer 错配。
         self._recognizer_lock = threading.Lock()
         self._stream_recognizers: dict = {}
+
+        # 串行锁：同一时刻只允许一个转写任务（FastAPI 线程池与主循环线程分离，不阻塞 KWS）。
+        # 实例级锁（替代历史版本模块级全局锁）：保持单实例串行语义，同时避免多实例/测试互相阻塞。
+        self._transcribe_lock = threading.Lock()
 
         # 构造 OnlineRecognizer
         # sherpa-onnx >= 1.10 使用 from_transducer 类方法（不再接受 __init__ 直接传参）
@@ -432,7 +446,7 @@ class ASREngine:
             DecodeError: 解码失败（→ 上层映射 400）
         """
         # 串行锁：同一时刻只一个转写任务
-        with _transcribe_lock:
+        with self._transcribe_lock:
             return self._do_transcribe(raw, preprocess, source, keep, original_name)
 
     def _do_transcribe(
@@ -518,9 +532,13 @@ class ASREngine:
         if keep:
             save_upload(raw, source, original_name)
 
+        log_text = (
+            "文字='%s'" % text[:50] if _LOG_TRANSCRIPTION_TEXT
+            else "文字已脱敏(len=%d)" % len(text)
+        )
         logger.info(
-            "转写完成: 文字='%s', 时长=%.1fs, 预处理=%s, 来源=%s, keep=%s",
-            text[:50], duration, applied_level, source, keep,
+            "转写完成: %s, 时长=%.1fs, 预处理=%s, 来源=%s, keep=%s",
+            log_text, duration, applied_level, source, keep,
         )
 
         return {

@@ -15,12 +15,12 @@ import signal
 import sys
 import time
 from collections import deque
-from pathlib import Path
 from typing import Optional, Any
 
 import numpy as np
 
-ROOT_DIR = Path(__file__).resolve().parent
+# 项目根目录：统一从 utils.paths 引用（目录结构调整只改一处）
+from utils.paths import PROJECT_ROOT as ROOT_DIR
 
 from audio.capture import AudioCapture, AudioCaptureError
 from utils.config import load_config
@@ -89,8 +89,9 @@ class WakeFlowListener:
 
         # 音频缓冲区（deque，固定最大长度 ≈ pre_trigger_seconds 秒）
         buffer_seconds = self.config["buffer"]["pre_trigger_seconds"]
-        samples_per_frame = int(self.config["audio"]["sample_rate"] * 0.08)
-        buffer_frames = int(buffer_seconds * 16000 / samples_per_frame)
+        self._sample_rate = int(self.config["audio"]["sample_rate"])
+        samples_per_frame = int(self._sample_rate * 0.08)
+        buffer_frames = int(buffer_seconds * self._sample_rate / samples_per_frame)
         self._audio_buffer: deque[np.ndarray] = deque(maxlen=buffer_frames)
 
         # 各模块实例
@@ -98,6 +99,18 @@ class WakeFlowListener:
         self._detector: Optional[WakeWordDetector] = None
         self._ipc: Optional[IPCServer] = None
         self._asr: Optional[Any] = None  # OfflineASR 实例
+
+    def _find_free_port(self, base: int, max_tries: int = 20) -> int:
+        """从 base 起探测空闲端口（被占用则顺延）；全部被占时返回 base 交由 Uvicorn 报错"""
+        import socket as _socket
+        for port in range(base, base + max_tries):
+            with _socket.socket(_socket.AF_INET, _socket.SOCK_STREAM) as s:
+                try:
+                    s.bind(("127.0.0.1", port))
+                    return port
+                except OSError:
+                    continue
+        return base
 
     def start(self):
         """启动所有模块，进入主循环"""
@@ -112,13 +125,16 @@ class WakeFlowListener:
         self._init_uploads_cleanup()
 
         # 启动 Web 管理后台（注入 asr 参数）
+        # 端口 = ipc.port + 1；被占用时顺延找下一个空闲端口（防端口冲突导致 Web 不可用）
         try:
-            web_port = self.config.get("ipc", {}).get("port", 19530) + 1
+            base_port = self.config.get("ipc", {}).get("port", 19530) + 1
+            web_port = self._find_free_port(base_port)
             from web.server import WebServer
             web_server = WebServer(self, asr=self._asr, ipc=self._ipc, port=web_port)
             web_server.start()
             self._web_server = web_server
-            logger.info("Web 管理后台: http://127.0.0.1:%d", web_port)
+            logger.info("Web 管理后台: http://127.0.0.1:%d%s", web_port,
+                        f"（端口 {base_port} 被占用，已顺延）" if web_port != base_port else "")
         except Exception as e:
             logger.warning("Web 管理后台启动失败: %s", e)
 
@@ -271,7 +287,7 @@ class WakeFlowListener:
         if self._listen_state != "idle" or self._is_processing or self._asr is None:
             return
         try:
-            ok = self._asr._engine.reload_hotwords()
+            ok = self._asr.reload_hotwords()
             if ok:
                 self._hotwords_pending = False
                 logger.info("热词热更新完成")
@@ -285,7 +301,7 @@ class WakeFlowListener:
         if not self._audio_buffer:
             return np.array([], dtype=np.int16)
 
-        samples_needed = int(seconds * 16000)
+        samples_needed = int(seconds * self._sample_rate)
         all_samples = np.concatenate(list(self._audio_buffer))
         logger.info("缓冲诊断: deque元素=%d, 合并样本=%d, 需求=%d",
                      len(self._audio_buffer), len(all_samples), samples_needed)
@@ -391,11 +407,11 @@ class WakeFlowListener:
                     continue
 
                 frame_count += 1
-                # 每 100 帧（约 8 秒）打印心跳日志
-                if frame_count % 100 == 0:
+                # 每 1000 帧（约 80 秒）打印心跳日志（降频避免 7×24 刷屏）
+                if frame_count % 1000 == 0:
                     qsize = self._frame_queue.qsize()
                     buf_frames = len(self._audio_buffer)
-                    buf_seconds = buf_frames * len(frame) / 16000 if buf_frames > 0 else 0
+                    buf_seconds = buf_frames * len(frame) / self._sample_rate if buf_frames > 0 else 0
                     logger.info("心跳: 帧#%d, 队列=%d, 缓冲帧=%d (%.1fs), 状态=%s, 处理中=%s, 丢帧=%d",
                                 frame_count, qsize, buf_frames, buf_seconds,
                                 self._listen_state, self._is_processing, self._dropped_frames)
@@ -410,7 +426,7 @@ class WakeFlowListener:
                     # 持续把语音帧喂给 ASR 做实时转写（若有 stream）
                     if self._asr_stream is not None:
                         try:
-                            partial = self._asr._engine.feed_stream(self._asr_stream, frame)
+                            partial = self._asr.feed_stream(self._asr_stream, frame)
                             if partial and self._ipc:
                                 self._ipc.broadcast({
                                     "event": "realtime_text",
@@ -504,10 +520,10 @@ class WakeFlowListener:
             return
 
         try:
-            final_text = self._asr._engine.finalize_stream(stream)
+            final_text = self._asr.finalize_stream(stream)
             # 标点恢复：仅对一句话的最终文本加标点
             # （实时 partial 不加，避免逐字抖动；add_punctuation 内部已做降级保护）
-            final_text = self._asr._engine.add_punctuation(final_text)
+            final_text = self._asr.add_punctuation(final_text)
         except Exception as e:
             logger.warning("最终转写失败: %s", e)
             final_text = ""
@@ -597,21 +613,21 @@ class WakeFlowListener:
                 self.config["buffer"]["pre_trigger_seconds"]
             )
             logger.info("取缓冲音频: %d 样本 (%.1f 秒)",
-                        len(pre_audio), len(pre_audio) / 16000)
+                        len(pre_audio), len(pre_audio) / self._sample_rate)
 
             # 缓冲音频不足 1 秒时跳过处理（但仍可继续 listening 收后续语音）
             min_pre_seconds = 1.0
-            if len(pre_audio) < int(min_pre_seconds * 16000):
+            if len(pre_audio) < int(min_pre_seconds * self._sample_rate):
                 logger.warning("缓冲音频不足 %.1f 秒 (%.1f 秒)，将仅转写后续语音",
-                               min_pre_seconds, len(pre_audio) / 16000)
+                               min_pre_seconds, len(pre_audio) / self._sample_rate)
 
             # 为实时转写创建独立的 ASR stream（与 Web 上传共用同一 recognizer 但不同 stream）
             # 先预喂唤醒前缓冲音频，再进入主循环持续喂后续帧
             if self._asr is not None:
                 try:
-                    self._asr_stream = self._asr._engine.create_stream()
+                    self._asr_stream = self._asr.create_stream()
                     if len(pre_audio) > 0:
-                        self._asr._engine.feed_stream(self._asr_stream, pre_audio)
+                        self._asr.feed_stream(self._asr_stream, pre_audio)
                 except Exception as e:
                     logger.warning("创建 ASR stream 失败，本次不输出实时文字: %s", e)
                     self._asr_stream = None

@@ -43,6 +43,12 @@ def _make_listener():
     l._detector = type("D", (), {"threshold": 0.25, "reset": lambda self: None})()
     l._running = True
     l.config = {"buffer": {"pre_trigger_seconds": 3.0}}
+    l._sample_rate = 16000
+    l._noise_floor = None
+    l._dropped_frames = 0
+    l._consecutive_errors = 0
+    l._last_error_type = None
+    l._hotwords_pending = False
 
     engine = ASREngine(
         model_dir=str(ROOT / "models" / "asr-zipformer-zh-int8"),
@@ -52,7 +58,9 @@ def _make_listener():
             "rule3_min_utterance_length": 300,
         },
     )
-    l._asr = type("X", (), {"_engine": engine})()
+    # 使用真实 Overlay（历史版本的裸 mock 缺 FIX-18 委托方法会导致跨层访问失败）
+    from asr.offline import OfflineASR
+    l._asr = OfflineASR(engine)
 
     # 捕获 IPC 广播
     l._broadcasts = []
@@ -89,7 +97,7 @@ def test_realtime_transcribe_flow():
         frame = pcm[off:off + chunk]
         off += chunk
         if l._asr_stream is not None:
-            partial = l._asr._engine.feed_stream(l._asr_stream, frame)
+            partial = l._asr.feed_stream(l._asr_stream, frame)
             if partial:
                 realtime_count += 1
                 l._ipc.broadcast({"event": "realtime_text", "text": partial, "timestamp": 0.0})

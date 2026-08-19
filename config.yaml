@@ -1,4 +1,45 @@
-autosave: false
-language: 中文
-microphone: Realtek HD Audio (默认)
-sensitivity: 6
+# speechflow 配置文件（全量模板）
+# 缺失字段由 utils/config.py 的 DEFAULT_CONFIG 自动补全；
+# 设置页保存时做白名单 deep-merge，不会丢任何运行时键。
+
+audio:
+  sample_rate: 16000
+  bit_depth: 16
+  channels: 1
+  device: null            # 麦克风设备索引（null=自动探测）；由设置页 microphone 名称解析写入
+  autosave_default: false # 转写未显式传 keep 时的默认保存行为（对应设置页 autosave 开关）
+
+buffer:
+  pre_trigger_seconds: 3  # 唤醒前缓冲音频时长（秒），用于实时转写给开头补字
+
+sherpa:
+  kws:
+    model_dir: models/kws-zipformer-zh-en
+    keywords_file: models/keywords.txt
+  asr:
+    streaming_model_dir: models/asr-zipformer-zh-int8
+  endpoint:
+    rule1_min_trailing_silence: 2.4
+    rule2_min_trailing_silence: 1.2
+    rule3_min_utterance_length: 300
+
+wake_word:
+  models: []
+  threshold: 0.25         # KWS 检测阈值（越低越灵敏）；设置页 sensitivity（1-10）映射写入
+  cooldown_seconds: 3
+
+ipc:
+  enabled: true
+  port: 19530             # IPC 端口；Web 端口 = ipc.port + 1
+
+logging:
+  level: info
+  max_size_mb: 100
+  keep_days: 30
+  directory: logs
+
+# ── 设置页 UI 字段（透传存储；功能接线见 web/server.py update_config）──
+language: 中文                # 预留：当前模型固定中文
+sensitivity: 6                # 1-10，映射 wake_word.threshold
+autosave: false               # 映射 audio.autosave_default
+microphone: Realtek HD Audio (默认)  # 保存时名称解析为 audio.device 索引

@@ -15,7 +15,9 @@ logger = logging.getLogger("asr.offline")
 class OfflineASR:
     """文件转写薄封装
 
-    委托 ASREngine.transcribe_bytes，签名对齐需求 §3.1。
+    委托 ASREngine，签名对齐需求 §3.1。
+    实时路径与热词热更新的公开接口也在此委托，main.py 无需跨层访问
+    `_asr._engine.<private>`（历史版本直接跨层，见 FIX-18）。
     """
 
     def __init__(self, engine: ASREngine):
@@ -49,3 +51,25 @@ class OfflineASR:
             keep=keep,
             original_name=original_name,
         )
+
+    # ── 实时转写路径（历史版本由 main.py 直接跨层访问 _engine.<private>）──
+
+    def create_stream(self):
+        """创建实时转写 stream（绑定当前 recognizer 快照，热词热更新安全）"""
+        return self._engine.create_stream()
+
+    def feed_stream(self, stream, pcm_chunk) -> str:
+        """向实时 stream 喂入 PCM 并取部分识别结果"""
+        return self._engine.feed_stream(stream, pcm_chunk)
+
+    def finalize_stream(self, stream) -> str:
+        """结束实时识别并取最终文本（同时注销活跃 stream）"""
+        return self._engine.finalize_stream(stream)
+
+    def add_punctuation(self, text: str) -> str:
+        """标点恢复（不可用时原样返回）"""
+        return self._engine.add_punctuation(text)
+
+    def reload_hotwords(self) -> bool:
+        """热词热更新（双缓冲原子替换 recognizer；无活跃 stream 时执行）"""
+        return self._engine.reload_hotwords()

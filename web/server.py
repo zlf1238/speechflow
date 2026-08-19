@@ -13,8 +13,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 logger = logging.getLogger("wakeflow.web")
 
-# 项目根目录：基于本文件位置计算，避免 Windows/WSL 因工作目录不同而找不到文件
-ROOT_DIR = Path(__file__).resolve().parent.parent
+# 项目根目录：统一从 utils.paths 引用（目录结构调整只改一处）
+from utils.paths import PROJECT_ROOT as ROOT_DIR
 KEYWORDS_FILE = str(ROOT_DIR / "models" / "keywords.txt")
 WORDS_STATE_FILE = str(ROOT_DIR / "models" / "wakewords_state.json")
 
@@ -406,22 +406,39 @@ class WebServer:
                     detail=f"不支持的音频格式: '{ext or content_type}'，仅支持 MP3/WAV",
                 )
 
-            # ── 3. 读取文件内容 ──
+            # ── 3. 大小前置拦截（413）：优先用 content-length 头，避免先整读内存再校验 ──
+            content_length = file.headers.get("content-length")
+            if content_length:
+                try:
+                    if int(content_length) > MAX_FILE_SIZE:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"文件过大（Content-Length {content_length} 字节，上限 {MAX_FILE_SIZE} 字节）",
+                        )
+                except (ValueError, TypeError):
+                    pass  # 头不可解析时回退流式计数
+
+            # ── 4. 读取文件内容（流式分块读取并计数，超限提前中断，不整读内存）──
             try:
-                raw = await file.read()
+                raw = bytearray()
+                while True:
+                    chunk = await file.read(1 << 20)  # 1MB/块
+                    if not chunk:
+                        break
+                    raw.extend(chunk)
+                    if len(raw) > MAX_FILE_SIZE:
+                        raise HTTPException(
+                            status_code=413,
+                            detail=f"文件过大（超过 {MAX_FILE_SIZE} 字节上限）",
+                        )
+            except HTTPException:
+                raise
             except Exception as e:
                 raise HTTPException(status_code=400, detail=f"读取上传文件失败: {e}")
 
             if len(raw) == 0:
                 raise HTTPException(status_code=400, detail="上传文件为空")
-
-            # ── 4. 大小校验（413）── 读取后再查实际大小（需求固定顺序：格式→大小→解码→预处理→ASR）
-            # 若客户端提供了 content-length 也可提前拦截，这里以实际读取大小为准
-            if len(raw) > MAX_FILE_SIZE:
-                raise HTTPException(
-                    status_code=413,
-                    detail=f"文件过大: {len(raw)} 字节（上限 {MAX_FILE_SIZE} 字节）",
-                )
+            raw = bytes(raw)  # bytearray → bytes（miniaudio.decode 需要 cdata 兼容类型）
 
             # ── 5. ASR 引擎就绪校验（503）── 必须在大小校验之后（需求 §3.1 顺序）
             if _asr is None:

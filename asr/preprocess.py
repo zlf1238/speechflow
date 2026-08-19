@@ -68,10 +68,11 @@ def _apply_l0(pcm: np.ndarray, sr: int) -> tuple[np.ndarray, bool]:
         (处理后_pcm, 是否成功)
     """
     try:
-        # 1. 多声道 → 下混单声道
+        # 1. 多声道 → 下混单声道（日志先保存原始维度，下混后 ndim 恒为 1）
         if pcm.ndim > 1:
+            orig_channels = pcm.ndim
             pcm = pcm.mean(axis=1)
-            logger.debug("L0: 多声道下混为单声道 (原始声道数=%d)", pcm.ndim)
+            logger.debug("L0: 多声道下混为单声道 (原始声道数=%d)", orig_channels)
 
         # 2. 类型归一到 float32（方便后续计算）
         if pcm.dtype == np.int16:
