@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown 转 Word 方案实测对比报告</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #ffffff; --border: #e2e5ea;
+    --text: #1f2937; --muted: #6b7280; --accent: #1f4e79;
+    --good: #1a7f37; --warn: #b45309; --bad: #b91c1c;
+    --th-bg: #1f4e79;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Microsoft YaHei", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); padding: 32px 20px; line-height: 1.65; }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 24px; color: var(--accent); margin-bottom: 6px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+  h2 { font-size: 18px; color: var(--accent); margin: 32px 0 12px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.04); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+  th { background: var(--th-bg); color: #fff; padding: 8px 10px; text-align: left; font-weight: 600; white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  .rank { display: inline-block; min-width: 22px; text-align: center; font-weight: 700; border-radius: 4px; padding: 1px 6px; font-size: 12px; }
+  .r1 { background: #d1fae5; color: var(--good); }
+  .r2 { background: #fef3c7; color: var(--warn); }
+  .r3 { background: #fee2e2; color: var(--bad); }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; margin-right: 4px; }
+  .tag-g { background: #d1fae5; color: var(--good); }
+  .tag-y { background: #fef3c7; color: var(--warn); }
+  .tag-r { background: #fee2e2; color: var(--bad); }
+  .tag-b { background: #e0e7ff; color: #3730a3; }
+  .num { font-family: Consolas, monospace; font-weight: 600; }
+  .bar { height: 8px; border-radius: 4px; background: #e5e7eb; margin-top: 4px; overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 4px; }
+  .b-good { background: var(--good); } .b-warn { background: var(--warn); } .b-bad { background: var(--bad); }
+  ul, ol { margin: 8px 0 8px 22px; }
+  li { margin: 4px 0; }
+  .concl { background: #eef4fb; border-left: 4px solid var(--accent); padding: 14px 18px; border-radius: 6px; margin: 12px 0; }
+  .note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  code { background: #f1f3f5; padding: 1px 6px; border-radius: 4px; font-family: Consolas, monospace; font-size: 12px; }
+  .winner { background: #ecfdf5 !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Markdown → Word 方案实测对比报告</h1>
+<div class="sub">测试文档：《sherpa_onnx-API使用清单.md》（195 行 / 8038 字节 / 含代码块与 3 张表）｜环境：Windows，Node 22 / Python 3.11｜日期：2026-08-17</div>
+
+<h2>一、候选方案可用性核查</h2>
+<div class="card">
+<p>从资料清单中逐一核实：npm 包用 <code>npm view</code> 验证；GitHub 项目确认其包形式。结果如下：</p>
+<table>
+<tr><th>方案</th><th>类型</th><th>可获取性</th><th>本机实测</th></tr>
+<tr><td><b>OfficeCLI</b>（@officecli/officecli）</td><td>CLI</td><td>✅ npm 1.0.144</td><td class="winner">✅ 已实测（方案A）</td></tr>
+<tr><td><b>@cylixlee/mdocx</b></td><td>CLI + MCP</td><td>✅ npm 0.2.7</td><td class="winner">✅ 已实测（方案B）</td></tr>
+<tr><td><b>formaldoc</b></td><td>CLI / Skill</td><td>✅ npm 1.20.3</td><td class="winner">✅ 已实测（方案C）</td></tr>
+<tr><td><b>python-docx 自研脚本</b></td><td>本地脚本</td><td>✅ 项目已有</td><td class="winner">✅ 已实测（方案D，对照组）</td></tr>
+<tr><td><b>md-to-word-mcp</b></td><td>MCP Server</td><td>✅ npm 1.0.1</td><td class="winner">✅ 已实测（方案E）</td></tr>
+<tr><td><b>aigroup-mdtoword-mcp</b></td><td>MCP Server</td><td>✅ npm 4.0.4</td><td class="winner">✅ 已实测（方案F）</td></tr>
+<tr><td>md-converter</td><td>CLI</td><td>⚠️ npm 1.0.3，实为 md→html</td><td>❌ 不适用（非 Word 输出）</td></tr>
+<tr><td>mcp-md-pdf</td><td>MCP Server</td><td>❌ npm 不存在（404）</td><td>❌ 未获取</td></tr>
+<tr><td>docx-skill-4-cn-paper / md-to-docx-skill / markdown-exporter / artifactry / docx-conversion / doc-processor</td><td>Agent Skill</td><td>❌ npm 无同名包，均为 GitHub 仓库，需特定 agent 环境（Claude Code 等）</td><td>❌ 本机不可直接运行</td></tr>
+</table>
+<p class="note">说明：Skill 类方案本质是"给 AI 的指令包"，由 AI 在对话中调用 python-docx/pandoc 等完成转换，不提供独立可执行程序，本机无法脱离宿主 agent 实测，故仅对 CLI / MCP / 脚本 6 个方案做定量对比。</p>
+</div>
+
+<h2>二、实测结果汇总（同一文档 × 6 方案）</h2>
+<div class="card">
+<table>
+<tr>
+  <th>#</th><th>方案</th><th>类型</th><th>转换耗时</th><th>文件大小</th>
+  <th>OpenXML 校验</th><th>标题层级</th><th>frontmatter</th><th>代码块</th><th>表格</th><th>AI Token 消耗（估算）</th>
+</tr>
+<tr class="winner">
+  <td><span class="rank r1">A</span></td>
+  <td><b>OfficeCLI</b></td><td>CLI</td>
+  <td class="num">9.42s</td><td class="num">12.2 KB</td>
+  <td><span class="tag tag-g">0 错误 ✅</span></td>
+  <td><span class="tag tag-g">H1+H2+H3 ✅</span></td>
+  <td><span class="tag tag-g">正确跳过 ✅</span></td>
+  <td><span class="tag tag-g">Consolas 等宽 ✅</span></td>
+  <td><span class="tag tag-g">3 张 ✅</span></td>
+  <td class="num">~150</td>
+</tr>
+<tr>
+  <td><span class="rank r2">B</span></td>
+  <td><b>@cylixlee/mdocx</b></td><td>CLI</td>
+  <td class="num">13.6s（含下载）/ 14.3s</td><td class="num">14.6 KB</td>
+  <td><span class="tag tag-r">46 错误 ❌</span></td>
+  <td><span class="tag tag-y">有层级 ⚠️</span></td>
+  <td><span class="tag tag-r">转成正文 ❌</span></td>
+  <td><span class="tag tag-y">部分 ⚠️</span></td>
+  <td><span class="tag tag-g">3 张 ✅</span></td>
+  <td class="num">~200</td>
+</tr>
+<tr>
+  <td><span class="rank r2">C</span></td>
+  <td><b>formaldoc</b></td><td>CLI</td>
+  <td class="num">6.48s</td><td class="num">14.7 KB</td>
+  <td><span class="tag tag-r">15 错误 ❌</span></td>
+  <td><span class="tag tag-g">Title+H1+H2 ✅</span></td>
+  <td><span class="tag tag-g">正确跳过 ✅</span></td>
+  <td><span class="tag tag-y">部分 ⚠️</span></td>
+  <td><span class="tag tag-g">3 张 ✅</span></td>
+  <td class="num">~200</td>
+</tr>
+<tr>
+  <td><span class="rank r2">D</span></td>
+  <td><b>python-docx 脚本</b></td><td>脚本</td>
+  <td class="num">1.14s</td><td class="num">41.1 KB</td>
+  <td><span class="tag tag-r">62 错误 ❌</span></td>
+  <td><span class="tag tag-g">H1+H2+H3 ✅</span></td>
+  <td><span class="tag tag-g">正确跳过 ✅</span></td>
+  <td><span class="tag tag-g">灰底等宽 ✅</span></td>
+  <td><span class="tag tag-g">3 张 ✅</span></td>
+  <td class="num">~300</td>
+</tr>
+<tr>
+  <td><span class="rank r2">E</span></td>
+  <td><b>md-to-word-mcp</b></td><td>MCP</td>
+  <td class="num">1.27s（热启）</td><td class="num">12.7 KB</td>
+  <td><span class="tag tag-y">6 错误 ⚠️</span></td>
+  <td><span class="tag tag-g">H1+H2+H3 ✅</span></td>
+  <td><span class="tag tag-r">转成正文 ❌</span></td>
+  <td><span class="tag tag-y">部分 ⚠️</span></td>
+  <td><span class="tag tag-g">3 张 ✅</span></td>
+  <td class="num">~4,000</td>
+</tr>
+<tr>
+  <td><span class="rank r3">F</span></td>
+  <td><b>aigroup-mdtoword-mcp</b></td><td>MCP</td>
+  <td class="num">2.17s（+init 5s）</td><td class="num">14.1 KB</td>
+  <td><span class="tag tag-r">8 错误 ❌</span></td>
+  <td><span class="tag tag-g">H1+H2+H3 ✅</span></td>
+  <td><span class="tag tag-g">正确跳过 ✅</span></td>
+  <td><span class="tag tag-y">部分 ⚠️</span></td>
+  <td><span class="tag tag-g">3 张 ✅</span></td>
+  <td class="num">~4,100</td>
+</tr>
+</table>
+
+<div style="margin-top:14px"><b>耗时对比（越低越好）</b></div>
+<div class="bar"><i class="b-good" style="width:12%"></i></div><span class="num">D 1.14s</span> &nbsp; python-docx 脚本
+<div class="bar"><i class="b-good" style="width:13%"></i></div><span class="num">E 1.27s</span> &nbsp; md-to-word-mcp（热启）
+<div class="bar"><i class="b-warn" style="width:22%"></i></div><span class="num">F 2.17s</span> &nbsp; aigroup-mdtoword-mcp（call）
+<div class="bar"><i class="b-warn" style="width:65%"></i></div><span class="num">C 6.48s</span> &nbsp; formaldoc
+<div class="bar"><i class="b-warn" style="width:94%"></i></div><span class="num">A 9.42s</span> &nbsp; OfficeCLI（含 4 次进程启停）
+<div class="bar"><i class="b-bad" style="width:100%"></i></div><span class="num">B 14.3s</span> &nbsp; @cylixlee/mdocx
+
+<div style="margin-top:14px"><b>OpenXML 校验错误数（越低越好）</b></div>
+<div class="bar"><i class="b-good" style="width:0%"></i></div><span class="num">A 0</span> &nbsp; OfficeCLI ✅ 唯一零错误
+<div class="bar"><i class="b-warn" style="width:10%"></i></div><span class="num">E 6</span> &nbsp; md-to-word-mcp
+<div class="bar"><i class="b-warn" style="width:13%"></i></div><span class="num">F 8</span> &nbsp; aigroup-mdtoword-mcp
+<div class="bar"><i class="b-warn" style="width:24%"></i></div><span class="num">C 15</span> &nbsp; formaldoc
+<div class="bar"><i class="b-bad" style="width:74%"></i></div><span class="num">B 46</span> &nbsp; @cylixlee/mdocx
+<div class="bar"><i class="b-bad" style="width:100%"></i></div><span class="num">D 62</span> &nbsp; python-docx 脚本（自定义 pBdr 边框致 schema 报错）
+</div>
+
+<h2>三、Token 消耗口径说明</h2>
+<div class="card">
+<p>各方案 <b>转换本身均为确定性程序、不消耗 LLM token</b>；Token 消耗差异来自 <b>AI（大模型）调用该方案时需传递的上下文量</b>：</p>
+<ul>
+  <li><b>CLI / 脚本类（A/B/C/D）</b>：AI 只需传"文件路径 + 参数"（几十字节），全文由工具自己读盘 → 消耗 <b>极低（~150-300 token）</b>。这是 CLI 方案的核心优势。</li>
+  <li><b>MCP 类（E/F）</b>：若按工具 schema 用 <code>markdown</code> 参数传全文，需把 8KB 源文档注入上下文 → 消耗 <b>约 4,000 token/次</b>（≈ 源文档字符量）。E/F 实测均支持 <code>inputPath</code> 传路径，AI 可主动改用路径方式将消耗降至 ~200 token，但工具描述默认引导全文传入。</li>
+  <li><b>Skill 类（未实测）</b>：由 AI 读取全文并编写/调用代码，token 消耗最高，但样式可控性最强。</li>
+</ul>
+<p class="note">估算基准：源文档 8,038 字节（中英混合）≈ 4,000 token（按 2 字节/token 粗估）；CLI 参数按 100-300 token 计。</p>
+</div>
+
+<h2>四、质量细节与结论</h2>
+<div class="card">
+<h3>各方案质量快评</h3>
+<ul>
+  <li><b>A. OfficeCLI（综合最优）</b>：唯一通过 OpenXML 校验（0 错误）的方案；标题层级、代码块（Consolas）、表格、frontmatter 处理全部正确；文件最小（12.2KB）。缺点：4 步命令流程，耗时中等（9.4s，含进程启停）。<b>推荐作为默认方案</b>。</li>
+  <li><b>B. @cylixlee/mdocx</b>：学术预设好看，但 46 个 schema 错误且把 YAML frontmatter 当正文转换（<code>tags/aliases/created</code> 全部进入文档），需预处理 md；npx 二次运行反而更慢（14.3s）。</li>
+  <li><b>C. formaldoc</b>：中文模板最专业（内置 cn-gov 等），标题映射正确，frontmatter 正确跳过；但 15 个 schema 错误（表格 header 属性），且无 tech 模板会回退 cn-gov，页脚有残留。</li>
+  <li><b>D. python-docx 脚本</b>：速度最快（1.14s），样式自定义最细（深蓝标题/灰底代码）；但自定义 pBdr 边框导致 62 个 schema 报错（Word 可打开但不够规范），且产出文件最大（41KB）。</li>
+  <li><b>E. md-to-word-mcp</b>：API 极简（1 个工具），热启最快；但 6 个 schema 错误，且 frontmatter 被转成正文；文档需全程放内存（传全文 → token 高）。</li>
+  <li><b>F. aigroup-mdtoword-mcp</b>：功能最全（5 模板/表格样式/Mermaid/水印，理论支持），technical 模板标题映射完美、frontmatter 正确；但 8 个 schema 错误，参数 schema 复杂（template 需嵌套对象），首次使用踩坑多，MCP 日志污染 stdout 需客户端跳过。</li>
+</ul>
+
+<div class="concl">
+<b>总体结论：</b>
+<ul>
+  <li><b>日常文档交付</b> → 选 <b>A. OfficeCLI</b>：零校验错误、结构规范、可二次编辑（已沉淀为本项目技能 <code>officecli-md2docx</code>）。</li>
+  <li><b>追求最快/最简</b> → <b>D. python-docx 脚本</b>（1.1s）或 <b>E. md-to-word-mcp</b>（热启 1.3s，注意 frontmatter 需先剥离）。</li>
+  <li><b>需要中英文正式公文模板</b> → <b>C. formaldoc</b>（cn-gov 模板），接受少量 schema 警告。</li>
+  <li><b>AI 对话中高频转换</b> → 优先 CLI 传路径（token 省 ~95%）；MCP 方案建议显式用 <code>inputPath</code> 而非传全文。</li>
+  <li><b>Skill 类方案</b>本机不可直接运行（依赖 Claude Code 等宿主），如已使用此类 agent，其价值在于模板/公式（LaTeX→Word 原生公式）能力，可作为补充路线。</li>
+</ul>
+</div>
+</div>
+
+<div class="card">
+<h3>附：评测方法说明</h3>
+<ul>
+  <li>同一源文档（195 行 / 8038 字节，含 4 段代码块、3 张表格、frontmatter）；输出至 <code>docs/技术设计/评测输出/</code>。</li>
+  <li>耗时 = 完整转换链路 wall-clock（含必要初始化；MCP 的 init 单列）；质量 = OpenXML schema 校验错误数 + 大纲结构 + 内容抽查。</li>
+  <li>校验器统一使用 OfficeCLI <code>validate</code>（同一标准，保证可比性）。</li>
+  <li>对照文件均保留在 <code>评测输出/</code> 目录，可自行打开比对视觉效果。</li>
+</ul>
+</div>
+
+</div>
+</body>
+</html>
