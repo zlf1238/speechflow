@@ -46,7 +46,7 @@ created: 2026-07-12
 
 ### 1.2 现行方案（sherpa-onnx 统一技术栈）
 
-- **KWS**：基于 Wenetspeech 中文训练的 Zipformer Transducer（`KeywordSpotter`），开放词汇，自定义唤醒词只需 `keywords.txt`，无需重训模型。（方案演进对比见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)）
+- **KWS**：中英双语 Zipformer Transducer（`kws-zipformer-zh-en-3M-2025-12-20`，`KeywordSpotter`），开放词汇，自定义唤醒词只需 `keywords.txt`，无需重训模型。（方案演进对比见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)）
 - **ASR**：基于 sherpa-onnx `OnlineRecognizer`（流式识别器），文件转写与实时转写共用同一份模型。
 - **收益**：中文误触发率大幅下降、具备本地 ASR、依赖收敛到 `sherpa-onnx` + `pypinyin` + `miniaudio`。
 
@@ -322,16 +322,16 @@ models/
 
 ## 8. 已知限制与风险
 
-| 项 | 说明 |
-|:---|:-----|
-| int8 模型 Windows 兼容性 | 已用 fp32 优先策略规避；如 fp32 不可用再回退 |
-| 唤醒词拼音覆盖 | 极生僻字/不常见拼音组合可能无法正确转换，需 `_PINYIN_TONE_OVERRIDES` 纠正 |
-| 音频格式 | 规划仅支持 MP3/WAV（miniaudio）；m4a/flac 需后续引入 ffmpeg |
-| 长音频转写影响唤醒 | 串行锁 + 分块喂数据 + 转写跑在 FastAPI 线程池（与主循环线程分离）规避 |
-| 内存泄漏（长时间运行） | 集成测试阶段验证内存曲线，重点检查 stream 创建/销毁 |
-| 单核 CPU 上限 | KWS ~5–10% + ASR ~10–20%，合计 ≤20% |
-| 预处理依赖缺失 | L1 降噪依赖（`noisereduce`/`webrtc`）未安装时自动跳过 L1，降级打 `warning`，不阻塞转写 |
-| `uploads/` 磁盘增长 | 仅 `keep=true` 落盘，30 天清理任务（启动扫描 + 每日定时）控制上限；保存失败仅告警不阻塞 |
+| 项                   | 说明                                                             |
+| :------------------ | :------------------------------------------------------------- |
+| int8 模型 Windows 兼容性 | 已用 fp32 优先策略规避；如 fp32 不可用再回退                                   |
+| 唤醒词拼音覆盖             | 极生僻字/不常见拼音组合可能无法正确转换，需 `_PINYIN_TONE_OVERRIDES` 纠正             |
+| 音频格式                | 规划仅支持 MP3/WAV（miniaudio）；m4a/flac 需后续引入 ffmpeg                 |
+| 长音频转写影响唤醒           | 串行锁 + 分块喂数据 + 转写跑在 FastAPI 线程池（与主循环线程分离）规避                     |
+| 内存泄漏（长时间运行）         | 集成测试阶段验证内存曲线，重点检查 stream 创建/销毁                                 |
+| 单核 CPU 上限           | KWS ~5–10% + ASR ~10–20%，合计 ≤20%                               |
+| 预处理依赖缺失             | L1 降噪依赖（`noisereduce`/`webrtc`）未安装时自动跳过 L1，降级打 `warning`，不阻塞转写 |
+| `uploads/` 磁盘增长     | 仅 `keep=true` 落盘，30 天清理任务（启动扫描 + 每日定时）控制上限；保存失败仅告警不阻塞          |
 
 ---
 

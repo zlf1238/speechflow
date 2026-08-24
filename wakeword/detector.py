@@ -2,7 +2,7 @@
 
 架构：
   1. 每 80ms 音频帧送入 sherpa-onnx KeywordSpotter
-  2. 使用 Zipformer Transducer 中文模型（Wenetspeech 训练）
+  2. 使用 Zipformer Transducer 中英双语模型（kws-zipformer-zh-en-3M-2025-12-20）
   3. 唤醒词通过 keywords.txt 文本文件配置，支持汉字自动转拼音
 """
 
@@ -85,8 +85,11 @@ class WakeWordDetector:
         """
         self.threshold = threshold if threshold is not None else self.DEFAULT_THRESHOLD
         self.keywords_score = self.DEFAULT_KEYWORDS_SCORE
-        self.cooldown_seconds = cooldown_seconds or self.DEFAULT_COOLDOWN_SECONDS
-        self.num_threads = num_threads or self.DEFAULT_NUM_THREADS
+        self.cooldown_seconds = (
+            cooldown_seconds if cooldown_seconds is not None
+            else self.DEFAULT_COOLDOWN_SECONDS
+        )
+        self.num_threads = num_threads if num_threads is not None else self.DEFAULT_NUM_THREADS
         self._last_trigger_time = 0.0
         self._frame_counter = 0  # 帧计数器，用于调试日志
         self._lock = threading.Lock()  # 保护 _spotter/_stream 的并发读写

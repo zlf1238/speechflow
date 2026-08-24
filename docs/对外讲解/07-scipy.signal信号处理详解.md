@@ -203,15 +203,8 @@ upsampled = signal.resample_poly(data, up=3, down=1)
 from scipy import signal
 import numpy as np
 
-# ── 场景 1：生成正弦波（测试信号）──
+# ── 场景 1：生成啁啾信号（Chirp，扫频测试信号）──
 t = np.linspace(0, 1, 16000)  # 1 秒，16kHz 采样
-sine = signal.sweep_poly(
-    t,                      # 时间轴
-    np.poly1d([1000, 2000]) # 频率从 1000Hz 线性扫描到 2000Hz
-)
-
-# ── 场景 2：生成啁啾信号（Chirp）──
-# chirp 是扫频信号的经典实现
 chirp = signal.chirp(
     t=t,
     f0=100,    # 起始频率
@@ -220,9 +213,7 @@ chirp = signal.chirp(
     phi=0
 )
 
-# ── 场景 3：生成高斯白噪声（模拟噪声环境）──
-noise = signal.white_noise(N=16000, dtype=np.float32)
-# 或更精确地控制功率
+# ── 场景 2：生成高斯白噪声（模拟噪声环境）──
 noise = np.random.normal(0, 0.01, size=16000)  # 均值 0，标准差 0.01
 ```
 
@@ -242,9 +233,8 @@ peaks, properties = signal.find_peaks(
 # 用途：检测心电图 R 波、语音能量峰值、节拍检测
 
 # ── 场景 2：信号形态学处理 ──
-# 检测信号的包络（振幅轮廓）
-envelope, _ = signal.hilbert(data)  # 希尔伯特变换求包络
-envelope = np.abs(signal.hilbert(data))  # 取绝对值得到瞬时幅度
+# 检测信号的包络（振幅轮廓）：希尔伯特变换构造解析信号，取模得瞬时幅度
+envelope = np.abs(signal.hilbert(data))
 
 # ── 场景 3：互相关——模板匹配 ──
 correlation = signal.correlate(data, template, mode='valid')
@@ -467,13 +457,7 @@ def audio_quality_metrics(clean: np.ndarray, degraded: np.ndarray,
 
 ### 4.1 为什么 SpeechFlow 没用 scipy.signal
 
-回顾 [06-音频链路详解](06-音频链路详解.md) §3.4 的论证：
-
-| 原因 | 说明 |
-|:---|:---|
-| **功能不匹配** | 本项目只做 `np.sqrt`、`np.mean`、`np.percentile`、`np.interp`，全是 numpy 内置函数 |
-| **增加体积** | scipy 本身 ~40MB（含 numpy），模型才 160MB，多 25% 体积无收益 |
-| **依赖冗余** | scipy 依赖 numpy，引入它等于多一层间接依赖 |
+三条理由——功能不匹配（只用到 numpy 内置函数）、增加体积（scipy ~40MB）、依赖冗余（scipy 依赖 numpy）——已在 [06-音频链路详解](06-音频链路详解.md) §3.4 论证，此处不重复列表。
 
 **关键事实**：sherpa-onnx 内部已经用 ONNX Runtime 做了 FBank 特征提取（等价于 scipy.signal 的 STFT + Mel 滤波器组），不需要外部再做一次。
 
@@ -491,25 +475,7 @@ def audio_quality_metrics(clean: np.ndarray, degraded: np.ndarray,
 | **回声检测** | `correlate` 互相关 | 低 |
 | **语音端点检测（VAD）** | `stft` + 能量阈值 | 低 |
 
-### 4.3 替代 vs 共存
-
-```
-┌─────────────────────────────────────────────────────┐
-│          什么时候该引入 scipy.signal？               │
-│                                                     │
-│  项目需求                     →  推荐方案           │
-│  ─────────────────────────────────────────────      │
-│  只做 int16→float32 + 归一   →  numpy 够了（现用）  │
-│  要去除特定频率干扰          →  scipy.signal iirnotch│
-│  要做频谱可视化              →  scipy.signal spectrogram│
-│  要做实时降噪                →  scipy.signal + numpy │
-│  要做音频质量评估            →  scipy.signal + numpy │
-│  要做 MFCC/自定义特征        →  scipy.signal STFT   │
-│                                                     │
-│  结论：从"够用"到"需要精细处理"的拐点，             │
-│       就是引入 scipy.signal 的时机。                │
-└─────────────────────────────────────────────────────┘
-```
+一句话总结：从"够用"（numpy 能解决）到"需要精细处理"的拐点，就是引入 scipy.signal 的时机。
 
 ---
 

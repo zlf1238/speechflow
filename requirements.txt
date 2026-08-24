@@ -1,4 +1,4 @@
-sherpa-onnx>=1.10.0
+sherpa-onnx>=1.13.4  # 下限=KWS zh-en-3M-2025-12-20 模型实测版本（更老的 1.10 未与该模型组合验证）
 sounddevice>=0.5.0
 numpy>=1.24.0
 pyyaml>=6.0

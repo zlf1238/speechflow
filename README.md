@@ -51,7 +51,7 @@
 
 | 功能 | 说明 |
 |:----|:------|
-| **自定义中文唤醒词** | 使用 sherpa-onnx KWS（Wenetspeech 中文训练），文本配置唤醒词，无需录音训练 |
+| **自定义中文唤醒词** | 使用 sherpa-onnx KWS（中英双语 Zipformer，开放词表），文本配置唤醒词，无需录音训练 |
 | **实时语音转文字** | 唤醒后自动开启流式 ASR，sherpa-onnx 内置 Endpoint 检测说话结束 |
 | **录音文件转文字** | Web 界面上传 WAV 文件，返回文字结果 |
 | **内置 Endpoint 检测** | 替代传统 VAD，零额外开销，说话结束自动停止 |
@@ -146,14 +146,23 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 
 #### 3. 准备模型文件
 
-模型文件跨平台通用，可以直接从 WSL 复制：
+**方式一：一键下载脚本（推荐）**
 
 ```powershell
-# 从 WSL 复制（如果模型已在 WSL 中下载）
+python download_models.py
+```
+
+脚本自动完成：下载 KWS 唤醒词模型（~31MB）+ ASR 语音识别模型（~126MB）→ 解压到 `models\` 约定目录 → 创建默认唤醒词文件 `models\keywords.txt`（"你好助手"）→ 校验文件完整性。已存在的文件自动跳过，网络中断后重跑即可续传补齐。
+
+> 脚本从 GitHub Releases 下载，国内网络慢或超时可重试几次；仍失败则用下面的手动方式。
+
+**方式二：从 WSL 复制（如果模型已在 WSL 中下载）**
+
+```powershell
 copy \\wsl.localhost\Ubuntu\mnt\d\PycharmProjects\speechflow\models\* .\models\ /E
 ```
 
-或手动下载解压：
+**方式三：手动下载解压**
 
 ```powershell
 # 下载 KWS 模型（~5MB）
@@ -165,8 +174,11 @@ copy \\wsl.localhost\Ubuntu\mnt\d\PycharmProjects\speechflow\models\* .\models\ 
 # 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/
 # 下载 sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2
 # 用 7-Zip 解压到 models\asr-zipformer-zh-int8\
+```
 
-# 下载标点恢复模型（~280MB，可选但推荐）
+**标点恢复模型（~280MB，可选但推荐）——脚本不包含，需手动：**
+
+```powershell
 # 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/punctuation-models/
 # 下载 sherpa-onnx-punct-ct-transformer-zh-en-vocab272727-2024-04-12.tar.bz2
 # 用 7-Zip 解压后，把里面的 model.onnx 放到 models\punct-zh\model.onnx
@@ -192,7 +204,7 @@ models\
 └── keywords.txt             # 唤醒词列表
 ```
 
-> **标点模型是可选的**：缺失时程序仍正常运行，只是识别结果不含标点（仅打印一条告警）。如需离线一键下载与校验，可参考 `requirements.txt` 同目录的模型下载说明或自行用上面的链接手动放置。
+> **标点模型是可选的**：缺失时程序仍正常运行，只是识别结果不含标点（仅打印一条告警）。`download_models.py` 脚本不包含此模型，需要时按上面的链接手动放置。
 
 #### 4. 配置唤醒词
 
