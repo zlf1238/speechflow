@@ -72,6 +72,7 @@ class AudioProcessor:
     """统一音频处理器：标准化 → 降噪 → [增强] → ASR → 标点"""
 
     def __init__(self, model_dir: str, punct_model_path: Optional[str] = None):
+        self._model_dir = model_dir
         self._denoiser = None  # 任务 3 接入 OfflineSpeechDenoiser
         self._recognizer = self._create_recognizer()
         self._punct = self._create_punct(punct_model_path)
