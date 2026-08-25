@@ -72,3 +72,36 @@ def test_transcribe_bytes_decodes_and_returns_model_applied(processor, monkeypat
                                         source="web", keep=False)
     assert result["text"] == "你好世界。"
     assert result["model_applied"] == "standard"
+
+
+def test_denoiser_init_failure_degrades_to_none(processor, monkeypatch):
+    """GTCRN 模型缺失时 _denoiser 应为 None（降级），transcribe 不崩溃"""
+    import asr.processor as p
+
+    class FakeRecognizer:
+        # 最小修正（简报 create_stream 返回 object() 无 accept_waveform 方法，
+        # 复用 StubStream 以满足 _recognize 的 stream 接口）
+        def create_stream(self):
+            return StubStream()
+
+        def decode_stream(self, s):
+            pass
+
+        def get_result(self, s):
+            return "测试"
+
+    monkeypatch.setattr(p.AudioProcessor, "_create_recognizer",
+                        lambda self: FakeRecognizer())
+    # 最小修正（简报 lambda self: None 不接收 punct_model_path 参数，
+    # __init__ 调用 _create_punct(punct_model_path) 会 TypeError）
+    monkeypatch.setattr(p.AudioProcessor, "_create_punct",
+                        lambda self, punct_model_path=None: None)
+    # 模拟 denoiser 加载抛异常
+    def boom(self):
+        raise RuntimeError("denoiser model missing")
+    monkeypatch.setattr(p.AudioProcessor, "_create_denoiser", boom)
+    ap = p.AudioProcessor(model_dir="models/paraformer-zh",
+                          denoiser_model="models/denoiser-gtcrn/model.onnx")
+    assert ap._denoiser is None
+    result = ap.transcribe(np.zeros(1600, dtype=np.int16), 16000)
+    assert result["text"] == "测试"

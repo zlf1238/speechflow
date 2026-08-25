@@ -71,9 +71,15 @@ def _normalize_pcm(pcm: np.ndarray, sr: int) -> tuple[np.ndarray, int]:
 class AudioProcessor:
     """统一音频处理器：标准化 → 降噪 → [增强] → ASR → 标点"""
 
-    def __init__(self, model_dir: str, punct_model_path: Optional[str] = None):
+    def __init__(self, model_dir: str, denoiser_model: Optional[str] = None,
+                 punct_model_path: Optional[str] = None):
         self._model_dir = model_dir
-        self._denoiser = None  # 任务 3 接入 OfflineSpeechDenoiser
+        # 降噪初始化失败一律降级为 None（transcribe 跳过降噪，不崩溃）
+        try:
+            self._denoiser = self._create_denoiser(denoiser_model)
+        except Exception as e:
+            logger.warning("降噪初始化失败，降噪跳过: %s", e)
+            self._denoiser = None
         self._recognizer = self._create_recognizer()
         self._punct = self._create_punct(punct_model_path)
         self._transcribe_lock = threading.Lock()
@@ -115,6 +121,31 @@ class AudioProcessor:
             logger.warning("标点模型加载失败，降级为无标点: %s", e)
             return None
 
+    def _create_denoiser(self, denoiser_model: Optional[str]):
+        """加载 OfflineSpeechDenoiser（GTCRN）；失败降级为 None"""
+        if not denoiser_model:
+            return None
+        path = Path(denoiser_model)
+        if not path.is_absolute():
+            path = ROOT_DIR / path
+        if not path.exists():
+            logger.warning("降噪模型不存在（%s），降噪跳过", path)
+            return None
+        try:
+            import sherpa_onnx
+            return sherpa_onnx.OfflineSpeechDenoiser(
+                sherpa_onnx.OfflineSpeechDenoiserConfig(
+                    model=sherpa_onnx.OfflineSpeechDenoiserModelConfig(
+                        # 控制器裁决 A（1.13.4 实证）：OfflineSpeechDenoiserModelConfig 无 model 参数，
+                        # 模型路径在 gtcrn 子配置中
+                        gtcrn=sherpa_onnx.OfflineSpeechDenoiserGtcrnModelConfig(
+                            model=str(path)),
+                        num_threads=1,
+                        provider="cpu")))
+        except Exception as e:
+            logger.warning("降噪模型加载失败，降噪跳过: %s", e)
+            return None
+
     def add_punctuation(self, text: str) -> str:
         if not text or self._punct is None:
             return text
@@ -133,10 +164,11 @@ class AudioProcessor:
         if normalize:
             pcm, sr = _normalize_pcm(pcm, sr)
             preprocess_applied = "l0"
-        # ② 降噪（暂未接入，_denoiser 为 None 时跳过）
+        # ② 降噪
         if self._denoiser is not None:
             try:
-                pcm = self._denoiser.process(pcm)
+                denoised = self._denoiser.run(pcm, 16000)  # run(samples, sample_rate) -> DenoisedAudio
+                pcm = denoised.samples
             except Exception as e:
                 logger.warning("降噪跳过: %s", e)
         # ③ 增强级（暂未接入，后续任务实现 enhanced 分支）
