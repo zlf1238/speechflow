@@ -107,6 +107,7 @@ class WakeFlowListener:
             max_workers=1, thread_name_prefix="transcribe")
         self._segment_buffer: list = []   # 整段缓冲（预喂 3s + listening 累积）
         self._transcribing = False        # 单轮语义标志：转写期间忽略再次判停
+        self._listen_epoch = 0            # 代际计数：每次进入 listening +1，隔离过期转写任务
 
         # 各模块实例
         self._capture: Optional[AudioCapture] = None
@@ -412,6 +413,7 @@ class WakeFlowListener:
     def _fallback_to_idle(self):
         """超时/兜底回落：丢弃整段缓冲，不提交转写（§2.2 转移表）"""
         self._segment_buffer = []   # 丢弃缓冲
+        self._transcribing = False  # 超时回落复位单轮标志（防悬挂抑制新周期判停）
         self._set_listen_state("idle")
         self._silence_start_time = None
         self._listening_start_time = None
@@ -539,9 +541,10 @@ class WakeFlowListener:
             self._set_listen_state("idle")
             return
         self._transcribing = True       # 单轮语义
-        self._transcribe_executor.submit(self._run_transcribe_task, pcm)
+        epoch = self._listen_epoch      # 捕获当前代际（旧代际任务不得碰新周期状态）
+        self._transcribe_executor.submit(self._run_transcribe_task, pcm, epoch)
 
-    def _run_transcribe_task(self, pcm):
+    def _run_transcribe_task(self, pcm, epoch):
         """后台线程执行识别 + 广播（持 _transcribe_lock，串行）"""
         try:
             result = self._audio_processor.transcribe(
@@ -558,6 +561,9 @@ class WakeFlowListener:
         except Exception as e:
             logger.warning("后台转写失败: %s", e)
         finally:
+            # 旧代际任务（新唤醒周期已开始）：放弃后处理，不回落/不清缓冲/不复位
+            if epoch != self._listen_epoch:
+                return
             # 回落 idle（识别完成后）+ 清残留缓冲 + 单轮标志复位 + KWS 重置（方案 B）
             self._set_listen_state("idle")
             self._silence_start_time = None
@@ -586,6 +592,7 @@ class WakeFlowListener:
 
         # ── 进入 listening 状态 ──
         self._set_listen_state("listening", wake_word=wake_word)
+        self._listen_epoch += 1  # 新代际：使上一周期仍在跑的后台转写任务过期
         self._listening_start_time = time.time()
         self._silence_start_time = None  # 进入 listening 时重置静音计时
 

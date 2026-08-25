@@ -81,3 +81,19 @@ def test_transcribing_flag_ignores_repeat_fallback(monkeypatch):
                         lambda: finalized.append(True))
     listener._process_listening_frame(np.zeros(1280, dtype=np.int16))
     assert not finalized  # 单轮语义：不重复提交
+
+
+def test_timeout_fallback_discards_buffer_no_submit(monkeypatch):
+    """§2.2：超时回落不提交转写（丢弃缓冲）"""
+    import main as main_mod
+    listener = _make_listener(None, monkeypatch)
+    submitted = []
+    class FakeExecutor:
+        def submit(self, fn, *args, **kwargs):
+            submitted.append(fn)
+    listener._transcribe_executor = FakeExecutor()
+    listener._segment_buffer = [np.zeros(1280, dtype=np.int16)]
+    listener._fallback_to_idle()
+    assert listener._segment_buffer == []
+    assert not submitted
+    assert listener._listen_state == "idle"
