@@ -105,3 +105,31 @@ def test_denoiser_init_failure_degrades_to_none(processor, monkeypatch):
     assert ap._denoiser is None
     result = ap.transcribe(np.zeros(1600, dtype=np.int16), 16000)
     assert result["text"] == "测试"
+
+
+def test_transcribe_enhanced_applies_bpf_medfilt(monkeypatch):
+    import asr.processor as p
+    calls = []
+
+    def spy(pcm, sr):
+        calls.append(pcm)
+        return pcm  # 裁决 B：不调真实 enhanced_preprocess（无 scipy 环境可跑，测试意图不变）
+    monkeypatch.setattr(p.AudioProcessor, "_import_enhanced", lambda self: spy)
+
+    # 用简单 stub recognizer + 关闭降噪
+    class FakeRec:
+        # 最小修正（简报 create_stream 返回 object() 无 accept_waveform 方法，
+        # 复用 StubStream 以满足 _recognize 的 stream 接口；简报 processor_factory
+        # fixture 不存在，测试自包含 stub 故去掉该参数）
+        def create_stream(self): return StubStream()
+        def decode_stream(self, s): pass
+        def get_result(self, s): return "增强测试"
+    monkeypatch.setattr(p.AudioProcessor, "_create_recognizer", lambda self: FakeRec())
+    # 最小修正（简报 lambda self: None 不接收 punct_model_path 参数，
+    # __init__ 调用 _create_punct(punct_model_path) 会 TypeError）
+    monkeypatch.setattr(p.AudioProcessor, "_create_punct",
+                        lambda self, punct_model_path=None: None)
+    ap = p.AudioProcessor(model_dir="models/paraformer-zh")
+    result = ap.transcribe(np.zeros(16000, dtype=np.int16), 16000, enhanced=True)
+    assert result["preprocess_applied"] == "l0+enhanced"
+    assert len(calls) == 1

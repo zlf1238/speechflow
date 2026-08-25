@@ -146,6 +146,15 @@ class AudioProcessor:
             logger.warning("降噪模型加载失败，降噪跳过: %s", e)
             return None
 
+    def _import_enhanced(self):
+        """延迟导入增强级（scipy 缺失时返回 None，调用方降级）"""
+        try:
+            from asr.preprocess import enhanced_preprocess
+            return enhanced_preprocess
+        except ImportError:
+            logger.warning("scipy 不可用，增强级降级跳过")
+            return None
+
     def add_punctuation(self, text: str) -> str:
         if not text or self._punct is None:
             return text
@@ -172,7 +181,16 @@ class AudioProcessor:
                 pcm = denoised.samples
             except Exception as e:
                 logger.warning("降噪跳过: %s", e)
-        # ③ 增强级（暂未接入，后续任务实现 enhanced 分支）
+        # ③ 增强级（仅 enhanced=True；输入须为标准化后 16kHz 单声道）
+        if enhanced:
+            enh = self._import_enhanced()
+            if enh is not None:
+                try:
+                    pcm = enh(pcm, 16000)
+                    preprocess_applied = "l0+enhanced"
+                except Exception as e:
+                    logger.warning("增强级执行失败，降级为 l0: %s", e)
+            # enh 为 None（scipy 缺失）时保持 preprocess_applied 不变
         # ④ Paraformer 非流式识别
         text = self._recognize(pcm)
         # ⑤ 标点恢复
