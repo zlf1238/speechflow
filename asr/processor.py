@@ -164,8 +164,9 @@ class AudioProcessor:
         if normalize:
             pcm, sr = _normalize_pcm(pcm, sr)
             preprocess_applied = "l0"
-        # ② 降噪
-        if self._denoiser is not None:
+        # ② 降噪（normalize=False 时 pcm 为调用方原始输入，不保证
+        # 1-D float32@16000，不满足 run 契约，降噪跳过）
+        if self._denoiser is not None and normalize:
             try:
                 denoised = self._denoiser.run(pcm, 16000)  # run(samples, sample_rate) -> DenoisedAudio
                 pcm = denoised.samples
