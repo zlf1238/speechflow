@@ -52,3 +52,6 @@ docs/.smart-env/
 .claude/
 AGENTS.md
 CLAUDE.md
+
+# SDD worktrees
+.worktrees/
