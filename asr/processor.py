@@ -1,0 +1,174 @@
+"""统一音频处理器 AudioProcessor
+
+目标架构核心组件：实时与文件两条路径最终都汇聚到 transcribe()。
+内部流水线：标准化 → 降噪 → [增强级] → Paraformer 非流式识别 → 标点恢复。
+本文件为逐步实现版——当前实现标准化 + Paraformer + 标点（降噪/增强后续任务接入）。
+"""
+import logging
+import threading
+from typing import Optional
+
+import numpy as np
+
+from asr.exceptions import DecodeError
+from utils.paths import PROJECT_ROOT as ROOT_DIR
+
+logger = logging.getLogger("asr.processor")
+
+DEFAULT_PUNCT_MODEL = str(ROOT_DIR / "models" / "punct-zh" / "model.onnx")
+
+
+def _resample(pcm: np.ndarray, orig_sr: int, target_sr: int) -> np.ndarray:
+    """简单线性插值重采样"""
+    if orig_sr == target_sr:
+        return pcm
+    ratio = target_sr / orig_sr
+    target_len = int(len(pcm) * ratio)
+    indices = np.linspace(0, len(pcm) - 1, target_len)
+    return np.interp(indices, np.arange(len(pcm)), pcm.astype(np.float64)).astype(pcm.dtype)
+
+
+def _decode_audio(raw: bytes) -> tuple[np.ndarray, int]:
+    """解码音频字节流为 PCM（miniaudio 优先，soundfile 回退）"""
+    try:
+        import miniaudio
+        result = miniaudio.decode(
+            raw, sample_rate=16000, nchannels=1,
+            output_format=miniaudio.SampleFormat.SIGNED16)
+        pcm = np.array(result.samples, dtype=np.int16)
+        if len(pcm) == 0:
+            raise DecodeError("解码结果为空（音频可能损坏）")
+        return pcm, result.sample_rate
+    except ImportError:
+        import soundfile as sf
+        import io
+        pcm, sr = sf.read(io.BytesIO(raw), dtype="int16")
+        return pcm, sr
+    except DecodeError:
+        raise
+    except Exception as e:
+        raise DecodeError(f"音频解码失败: {e}")
+
+
+def _normalize_pcm(pcm: np.ndarray, sr: int) -> tuple[np.ndarray, int]:
+    """输入标准化：下混单声道 → 重采样 16kHz → float32 [-1,1]"""
+    if pcm.ndim > 1:
+        pcm = pcm.mean(axis=1)
+    if sr != 16000:
+        pcm = _resample(pcm, sr, 16000)
+        sr = 16000
+    if pcm.dtype == np.int16:
+        pcm = pcm.astype(np.float32) / 32768.0
+    elif pcm.dtype != np.float32:
+        pcm = pcm.astype(np.float32)
+    if pcm.dtype == np.float32 and pcm.size and (abs(pcm.max()) > 1.0 or abs(pcm.min()) > 1.0):
+        peak = max(abs(pcm.max()), abs(pcm.min()))
+        pcm = pcm / peak
+    return pcm, sr
+
+
+class AudioProcessor:
+    """统一音频处理器：标准化 → 降噪 → [增强] → ASR → 标点"""
+
+    def __init__(self, model_dir: str, punct_model_path: Optional[str] = None):
+        self._denoiser = None  # 任务 3 接入 OfflineSpeechDenoiser
+        self._recognizer = self._create_recognizer()
+        self._punct = self._create_punct(punct_model_path)
+        self._transcribe_lock = threading.Lock()
+
+    def _create_recognizer(self):
+        import sherpa_onnx
+        model_dir = self._resolve_model_dir()
+        return sherpa_onnx.OfflineRecognizer.from_paraformer(
+            paraformer=sherpa_onnx.OfflineParaformerModelConfig(model=str(model_dir)),
+            tokens=str(model_dir / "tokens.txt"),
+            num_threads=1,
+            sample_rate=16000,
+            feature_dim=80,
+            decoding_method="greedy_search",
+            provider="cpu",
+        )
+
+    def _resolve_model_dir(self):
+        from pathlib import Path
+        d = Path(getattr(self, "_model_dir", "models/paraformer-zh"))
+        if not d.is_absolute():
+            d = ROOT_DIR / d
+        return d
+
+    def _create_punct(self, punct_model_path: Optional[str]):
+        try:
+            import sherpa_onnx
+            path = Path(punct_model_path or DEFAULT_PUNCT_MODEL)
+            if not path.is_absolute():
+                path = ROOT_DIR / path
+            if not path.exists():
+                logger.warning("标点模型不存在（%s），输出不含标点", path)
+                return None
+            return sherpa_onnx.OfflinePunctuation(
+                sherpa_onnx.OfflinePunctuationConfig(
+                    model=sherpa_onnx.OfflinePunctuationModelConfig(
+                        ct_transformer=str(path), num_threads=1)))
+        except Exception as e:
+            logger.warning("标点模型加载失败，降级为无标点: %s", e)
+            return None
+
+    def add_punctuation(self, text: str) -> str:
+        if not text or self._punct is None:
+            return text
+        try:
+            return self._punct.add_punctuation(text)
+        except Exception as e:
+            logger.warning("标点恢复失败，返回原文: %s", e)
+            return text
+
+    def transcribe(self, pcm: np.ndarray, sr: int, enhanced: bool = False,
+                   normalize: bool = True) -> dict:
+        """统一识别入口（本阶段实现标准化+ASR+标点，降噪/增强后续接入）"""
+        duration = len(pcm) / sr if sr else 0.0
+        # ① 标准化
+        preprocess_applied = "none"
+        if normalize:
+            pcm, sr = _normalize_pcm(pcm, sr)
+            preprocess_applied = "l0"
+        # ② 降噪（暂未接入，_denoiser 为 None 时跳过）
+        if self._denoiser is not None:
+            try:
+                pcm = self._denoiser.process(pcm)
+            except Exception as e:
+                logger.warning("降噪跳过: %s", e)
+        # ③ 增强级（暂未接入，后续任务实现 enhanced 分支）
+        # ④ Paraformer 非流式识别
+        text = self._recognize(pcm)
+        # ⑤ 标点恢复
+        text = self.add_punctuation(text)
+        return {
+            "text": text,
+            "duration": duration,
+            "segments": [],
+            "preprocess_applied": preprocess_applied,
+        }
+
+    def _recognize(self, pcm: np.ndarray) -> str:
+        stream = self._recognizer.create_stream()
+        stream.accept_waveform(16000, pcm.astype(np.float32))
+        self._recognizer.decode_stream(stream)
+        result = self._recognizer.get_result(stream)
+        return result.strip() if isinstance(result, str) else result.text.strip()
+
+    def transcribe_bytes(self, raw: bytes, preprocess: str = "auto",
+                         source: str = "web", keep: bool = False,
+                         original_name: str = "unknown",
+                         model: str = "auto") -> dict:
+        with self._transcribe_lock:
+            pcm, sr = _decode_audio(raw)
+            # model 参数驱动增强决策：本任务阶段 ROUTER 未接入，
+            # 先按 model 直判（任务 11 替换为 router.route）
+            enhanced = (model == "enhanced")
+            result = self.transcribe(pcm, sr, enhanced=enhanced,
+                                     normalize=(preprocess != "none"))
+            result["model_applied"] = "enhanced" if enhanced else "standard"
+            if keep:
+                from asr.uploads import save_upload
+                save_upload(raw, source, original_name)
+            return result
