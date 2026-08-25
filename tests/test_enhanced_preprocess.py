@@ -8,10 +8,10 @@ from asr.preprocess import enhanced_preprocess, estimate_snr_db
 
 
 def test_enhanced_preprocess_preserves_length_and_mono():
-    pcm = (np.random.randn(16000) * 1000).astype(np.int16)  # 1s @16kHz 单声道
+    pcm = (np.random.randn(16000) * 0.1).astype(np.float32)  # 1s @16kHz 单声道 float32 [-1,1]
     out = enhanced_preprocess(pcm, 16000)
     assert out.shape == pcm.shape
-    assert out.dtype == pcm.dtype
+    assert out.dtype == np.float32  # 契约：输出 float32 [-1,1]（与标准化链路一致）
 
 
 def test_enhanced_preprocess_rejects_non_16k():

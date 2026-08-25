@@ -240,7 +240,7 @@ def _do_noise_reduce(pcm: np.ndarray) -> tuple[np.ndarray, bool]:
 
 
 def enhanced_preprocess(pcm: np.ndarray, sr: int) -> np.ndarray:
-    """增强级处理：BPF → MEDFILT（输入须为 16kHz 单声道）"""
+    """增强级处理：BPF → MEDFILT（输入须为标准化后 float32 [-1,1] 16kHz 单声道，输出同格式）"""
     if sr != 16000:
         raise ValueError(f"enhanced_preprocess 要求 16kHz，收到 {sr}（防滤波器参数错位）")
     if pcm.ndim > 1:
@@ -255,7 +255,8 @@ def enhanced_preprocess(pcm: np.ndarray, sr: int) -> np.ndarray:
     filtered = signal.lfilter(bpf, 1.0, pcm.astype(np.float64))
     # 2. 脉冲噪声抑制：中值滤波（窗口 5，约 0.31ms @16kHz）
     filtered = signal.medfilt(filtered, kernel_size=5)
-    return np.clip(filtered, -32768, 32767).astype(np.int16)
+    # 契约：输出与上游标准化链路一致为 float32 [-1,1]（§3.7）
+    return np.clip(filtered, -1.0, 1.0).astype(np.float32)
 
 
 def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
