@@ -22,7 +22,11 @@ def _make_listener(tmp_path, monkeypatch):
 
 
 def test_vad_silence_triggers_fallback(monkeypatch):
-    """VAD 连续静音 ≥2s 且展示 ≥0.8s → 回落 idle 并 finalize"""
+    """VAD 连续静音 ≥2s 且展示 ≥0.8s → 触发 _finalize_listening（后台提交）
+
+    裁决 B：判停走 _finalize_listening（后台提交，不立即回落；
+    回落由转写完成回调 finally 执行），状态保持 listening 等待回调。
+    """
     import main as main_mod
 
     class FakeVAD:
@@ -43,5 +47,37 @@ def test_vad_silence_triggers_fallback(monkeypatch):
     listener._silence_start_time = time.time() - 2.5
     frame = np.zeros(1280, dtype=np.int16)
     listener._process_listening_frame(frame)
-    assert listener._listen_state == "idle"
-    assert finalized
+    assert finalized  # 判停已触发后台提交
+    # 裁决 B：不立即回落——状态保持 listening，等待转写完成回调回落
+    assert listener._listen_state == "listening"
+
+
+def test_finalize_submits_to_background_thread(monkeypatch):
+    """_finalize_listening 应提交后台线程而非同步阻塞"""
+    import main as main_mod
+    listener = _make_listener(None, monkeypatch)
+    submitted = []
+    class FakeExecutor:
+        def submit(self, fn, *args, **kwargs):
+            submitted.append(fn)
+    listener._transcribe_executor = FakeExecutor()
+    listener._segment_buffer = [np.zeros(1280, dtype=np.int16)]
+    listener._finalize_listening()
+    assert submitted  # 转写被提交而非同步执行
+    assert len(listener._segment_buffer) == 0  # 裁决 C：判停后立即清空整段缓冲
+
+
+def test_transcribing_flag_ignores_repeat_fallback(monkeypatch):
+    """裁决 C：转写期间忽略再次判停（单轮语义）"""
+    import main as main_mod
+    listener = _make_listener(None, monkeypatch)
+    listener._listen_state = "listening"
+    listener._listening_start_time = time.time() - 3.0
+    listener._vad = type("F", (), {"process": lambda self, f: False})()
+    listener._silence_start_time = time.time() - 2.5
+    listener._transcribing = True  # 转写进行中
+    finalized = []
+    monkeypatch.setattr(listener, "_finalize_listening",
+                        lambda: finalized.append(True))
+    listener._process_listening_frame(np.zeros(1280, dtype=np.int16))
+    assert not finalized  # 单轮语义：不重复提交

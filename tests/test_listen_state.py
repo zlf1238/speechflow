@@ -159,6 +159,7 @@ def _make_fallback_listener(listen_state="listening", listening_start_delta=None
     listener._asr = None
     listener._detector = None
     listener._detection_history = []
+    listener._segment_buffer = []   # 任务 9：整段缓冲（_finalize_listening 访问）
     return listener
 
 

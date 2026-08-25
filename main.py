@@ -9,6 +9,7 @@
   nssm install speechflow "python main.py"
 """
 
+import concurrent.futures
 import logging
 import queue
 import signal
@@ -100,6 +101,12 @@ class WakeFlowListener:
         samples_per_frame = int(self._sample_rate * 0.08)
         buffer_frames = int(buffer_seconds * self._sample_rate / samples_per_frame)
         self._audio_buffer: deque[np.ndarray] = deque(maxlen=buffer_frames)
+
+        # ── 后台转写线程（裁决 A：主循环不阻塞）──
+        self._transcribe_executor = concurrent.futures.ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="transcribe")
+        self._segment_buffer: list = []   # 整段缓冲（预喂 3s + listening 累积）
+        self._transcribing = False        # 单轮语义标志：转写期间忽略再次判停
 
         # 各模块实例
         self._capture: Optional[AudioCapture] = None
@@ -358,6 +365,8 @@ class WakeFlowListener:
 
     def _process_listening_frame(self, frame: np.ndarray):
         """处理 listening 状态下的一帧：VAD 判停 + 静音计时（主循环调用）"""
+        # 每帧先累积整段缓冲（裁决 A：在 VAD 判停之前 append）
+        self._segment_buffer.append(frame)
         is_voice = self._is_voice_frame(frame)
 
         if is_voice:
@@ -367,9 +376,11 @@ class WakeFlowListener:
                 self._silence_start_time = time.time()
             elapsed_silence = time.time() - self._silence_start_time
             elapsed_display = time.time() - self._listening_start_time
-            if elapsed_silence >= self._silence_fallback_seconds \
+            # 裁决 A/B：判停走 _finalize_listening（后台提交，不立即回落，
+            # 回落由转写完成回调 finally 执行）；转写期间忽略再次判停（单轮语义）
+            if (not self._transcribing) and elapsed_silence >= self._silence_fallback_seconds \
                and elapsed_display >= LISTENING_MIN_DISPLAY_SECONDS:
-                self._fallback_to_idle()
+                self._finalize_listening()
 
         # 绝对超时兜底（读配置，默认 15s）
         if self._listen_state == "listening" and self._listening_start_time is not None:
@@ -519,46 +530,51 @@ class WakeFlowListener:
             logger.warning("聆听超时 %.0fs（队列空闲检查），强制回落 idle", elapsed_display)
             self._fallback_to_idle()
 
+    def _get_buffered_pcm(self) -> Optional[np.ndarray]:
+        """拼接整段缓冲（预喂 3s + listening 累积）为 numpy 副本；空返回 None"""
+        if not self._segment_buffer:
+            return None
+        return np.concatenate(self._segment_buffer)
+
     def _finalize_listening(self):
-        """结束一次 listening 周期的实时转写，广播最终文本并释放 stream
-
-        在静音回落 idle 时调用（主循环或队列空检查均会触发）。
-        """
-        stream = self._asr_stream
-        self._asr_stream = None
-        if stream is None:
+        """VAD 判停后：提交整段 PCM 到后台线程识别（主循环不阻塞）"""
+        pcm = self._get_buffered_pcm()  # 取整段缓冲副本（含唤醒前 3s）
+        self._segment_buffer = []       # 立即清空整段缓冲（防转写期间新音频混入）
+        if pcm is None or len(pcm) == 0:
+            self._set_listen_state("idle")
             return
+        self._transcribing = True       # 单轮语义
+        self._transcribe_executor.submit(self._run_transcribe_task, pcm)
 
+    def _run_transcribe_task(self, pcm):
+        """后台线程执行识别 + 广播（持 _transcribe_lock，串行）"""
         try:
-            final_text = self._asr.finalize_stream(stream)
-            # 标点恢复：仅对一句话的最终文本加标点
-            # （实时 partial 不加，避免逐字抖动；add_punctuation 内部已做降级保护）
-            final_text = self._asr.add_punctuation(final_text)
-        except Exception as e:
-            logger.warning("最终转写失败: %s", e)
-            final_text = ""
-
-        if final_text:
-            logger.info("转写最终文本: %s", final_text)
+            result = self._audio_processor.transcribe(
+                pcm, sr=16000, enhanced=False, normalize=True)
+            text = result["text"]
             if self._ipc:
                 self._ipc.broadcast({
                     "event": "final_text",
-                    "text": final_text,
+                    "text": text,
                     "timestamp": time.time(),
                 })
-            # 关联到最近一次唤醒检测记录，使 /api/status 的 history 也携带识别内容
-            # （供前端"识别记录"在最近唤醒之外展示识别到的文字）
             if self._detection_history:
-                self._detection_history[-1]["text"] = final_text
-        else:
-            # 没有任何文字（用户可能没说话），广播空最终文本让 UI 收尾
-            if self._ipc:
-                self._ipc.broadcast({
-                    "event": "final_text",
-                    "text": "",
-                    "timestamp": time.time(),
-                })
-            logger.info("本次 listening 无转写文本")
+                self._detection_history[-1]["text"] = text
+        except Exception as e:
+            logger.warning("后台转写失败: %s", e)
+        finally:
+            # 回落 idle（识别完成后）+ 清残留缓冲 + 单轮标志复位 + KWS 重置（方案 B）
+            self._set_listen_state("idle")
+            self._silence_start_time = None
+            self._listening_start_time = None
+            self._segment_buffer = []   # 清空转写期间累积的残留缓冲
+            self._transcribing = False
+            if self._detector is not None:
+                try:
+                    self._detector.reset()
+                    self._detector.reset_cooldown()
+                except Exception:
+                    pass
 
     def _on_wakeword_detected(self, wake_word: str):
         """唤醒词命中后的处理流程
@@ -622,6 +638,9 @@ class WakeFlowListener:
             )
             logger.info("取缓冲音频: %d 样本 (%.1f 秒)",
                         len(pre_audio), len(pre_audio) / self._sample_rate)
+
+            # 预喂进整段缓冲（裁决 A）：唤醒前 pre_trigger 秒音频（int16）
+            self._segment_buffer = [pre_audio]  # pre_audio 为唤醒前 pre_trigger 秒缓冲（int16）
 
             # 缓冲音频不足 1 秒时跳过处理（但仍可继续 listening 收后续语音）
             min_pre_seconds = 1.0
