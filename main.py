@@ -410,20 +410,15 @@ class WakeFlowListener:
             return None
 
     def _fallback_to_idle(self):
-        """统一回落逻辑：结束聆听 → 重置状态 → 复位 KWS 残留
-
-        所有回落路径（静音超时 / 聆听绝对超时 / 队列空时检查）必须走此方法，
-        确保 detector.reset() 被调用，防止 KWS stream 残留 listening 期间语音特征
-        导致"刚回落又被误唤醒"的循环。
-        """
-        self._finalize_listening()
+        """超时/兜底回落：丢弃整段缓冲，不提交转写（§2.2 转移表）"""
+        self._segment_buffer = []   # 丢弃缓冲
         self._set_listen_state("idle")
         self._silence_start_time = None
         self._listening_start_time = None
         if self._detector is not None:
             try:
                 self._detector.reset()
-                self._detector.reset_cooldown()   # ← 方案 B：冷却起点=回落时刻
+                self._detector.reset_cooldown()
             except Exception as e:
                 logger.warning("回落时 KWS 重置失败: %s", e)
 
