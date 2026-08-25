@@ -14,20 +14,25 @@ import numpy as np
 logger = logging.getLogger("vad")
 
 
-def _load_silero(model_path: str):
-    """加载 sherpa-onnx VadModel（SileroVAD）；失败抛异常（由 create_vad 捕获降级）"""
+def _load_silero(model_path: str, threshold: float = 0.5,
+                 sample_rate: int = 16000):
+    """加载 sherpa-onnx VadModel（SileroVAD）；失败抛异常（由 create_vad 捕获降级）
+
+    threshold 传给 SileroVadModelConfig.threshold，sample_rate 传给
+    VadModelConfig.sample_rate（1.13.4：sample_rate 在 VadModelConfig 层）。
+    """
     import sherpa_onnx
     return sherpa_onnx.VadModel.create(
         sherpa_onnx.VadModelConfig(
             silero_vad=sherpa_onnx.SileroVadModelConfig(
                 model=model_path,
-                threshold=0.5,
+                threshold=threshold,
                 min_silence_duration=0.5,
                 min_speech_duration=0.25,
                 max_speech_duration=20.0,
                 window_size=512,
             ),
-            sample_rate=16000,
+            sample_rate=sample_rate,
             num_threads=1,
             provider="cpu",
         ))
@@ -42,7 +47,8 @@ class VADDetector:
         # threshold 传给模型配置（SileroVadModelConfig.threshold），
         # process 不再与输出比较（1.13.4 is_speech 内部已按阈值判定）
         self._threshold = threshold
-        self._vad = _load_silero(model_path)
+        self._vad = _load_silero(model_path, threshold=self._threshold,
+                                 sample_rate=self._sample_rate)
         logger.info("VAD 初始化完成: %s", model_path)
 
     def process(self, frame: np.ndarray) -> bool:
