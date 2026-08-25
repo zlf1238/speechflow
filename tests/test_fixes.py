@@ -242,7 +242,7 @@ class TestLogRedaction:
 
 class TestSaveUploadSanitize:
     def test_sanitize_control_and_paths(self, monkeypatch, tmp_path):
-        import asr.engine as eng
+        import asr.uploads as eng
         from pathlib import Path
         monkeypatch.setattr(eng, "UPLOADS_DIR", str(tmp_path))
         eng.save_upload(b"data", "web", "..\\..\\etc\\passwd\x00.txt")
@@ -258,7 +258,7 @@ class TestSaveUploadSanitize:
         assert str(saved[-1]).startswith(str(tmp_path))
 
     def test_empty_name_fallback(self, monkeypatch, tmp_path):
-        import asr.engine as eng
+        import asr.uploads as eng
         monkeypatch.setattr(eng, "UPLOADS_DIR", str(tmp_path))
         eng.save_upload(b"x", "web", "")
         names = [p.name for p in tmp_path.rglob("*") if p.is_file()]

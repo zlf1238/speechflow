@@ -183,7 +183,7 @@ class WakeFlowListener:
     def _init_uploads_cleanup(self):
         """初始化 uploads/ 清理任务：启动扫描 + 每日定时"""
         try:
-            from asr.engine import init_uploads_cleanup
+            from asr.uploads import init_uploads_cleanup
             init_uploads_cleanup()
         except Exception as e:
             logger.warning("uploads 清理任务初始化失败: %s", e)
