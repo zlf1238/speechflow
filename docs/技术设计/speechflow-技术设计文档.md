@@ -9,7 +9,7 @@ created: 2026-07-12
 # speechflow 技术设计文档（架构与实现）
 
 > 维护状态：现行权威版本（整合自 2026-07-09 整体替换方案、KWS 替换方案、2026-07-10 录音转文字配置精简方案三份旧文档）
-> 最后更新：2026-07-12（对齐需求文档：修正错误码、新增预处理层/文件保存策略设计）
+> 最后更新：2026-08-25（分段校验修订：§1.2 区分现行/目标架构；此前更新见 git 历史）
 
 ---
 
@@ -47,8 +47,8 @@ created: 2026-07-12
 ### 1.2 现行方案（sherpa-onnx 统一技术栈）
 
 - **KWS**：中英双语 Zipformer Transducer（`kws-zipformer-zh-en-3M-2025-12-20`，`KeywordSpotter`），开放词汇，自定义唤醒词只需 `keywords.txt`，无需重训模型。（方案演进对比见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)）
-- **ASR**：基于 sherpa-onnx `OnlineRecognizer`（流式识别器），文件转写与实时转写共用同一份模型。
-- **收益**：中文误触发率大幅下降、具备本地 ASR、依赖收敛到 `sherpa-onnx` + `pypinyin` + `miniaudio`。
+- **ASR（现行）**：Zipformer 流式引擎（`OnlineRecognizer.from_transducer`，`asr/engine.py`），实时转写与文件转写共用。**目标架构（§3.6）**：统一切换为 Paraformer 非流式（`OfflineRecognizer.from_paraformer`），实时与文件共用同一 AudioProcessor 实例；标准链路与增强链路的区别仅在于是否启用**增强级预处理**（带通滤波 + 脉冲抑制，见 §3.7）。
+- **收益**：中文误触发率大幅下降、具备本地 ASR、依赖收敛（目标架构下为 `sherpa-onnx` + `pypinyin` + `miniaudio` + `scipy`；现行文件降噪依赖 `noisereduce` 将随 §3.6 统一降噪移除）。
 
 ### 1.3 已删除的模块（历史留档）
 
@@ -65,59 +65,274 @@ created: 2026-07-12
 
 ### 2.1 组件关系图
 
+**目标架构（已设计待实现）：**
+
+```mermaid
+flowchart TB
+    subgraph MIC_SECTION[麦克风输入]
+        CAP[AudioCapture 80ms帧 16kHz]
+    end
+
+    subgraph KWS_SECTION[唤醒链路 独立]
+        KW[WakeWordDetector KWS Zipformer]
+        KW_BUF[唤醒前3秒缓冲 deque]
+        KW_HIST[记录唤醒历史]
+    end
+
+    subgraph ROUTER_SECTION[预处理策略路由]
+        ROUTER[AudioRouter<br/>来源识别+参数解析+链路选择]
+    end
+
+    subgraph REAL_PRE[实时预处理链 来源mic]
+        VAD[VAD 帧级语音活动检测 SileroVAD<br/>跑在固定归一后的帧上（不做自适应音量归一）]
+        BUF[整段音频缓冲 直到VAD判停]
+    end
+
+    subgraph AP_SECTION[统一音频处理器]
+        AP[AudioProcessor<br/>标准化 + OfflineSpeechDenoiser降噪<br/>+ BPF→MEDFILT 增强子步骤 + Paraformer ASR + 标点恢复]
+    end
+
+    subgraph OUTPUT_SECTION[输出]
+        IPC[IPCServer 127.0.0.1:19530]
+        WEB[Web管理后台 127.0.0.1:19531]
+    end
+
+    subgraph FILE_UPLOAD[文件上传]
+        UPLOAD[录音文件 MP3/WAV]
+        CHECK[校验链 格式→大小→解码]
+    end
+
+    subgraph LEGEND[图例]
+        LEG1[橙色=统一组件]
+        LEG2[紫色=路由/决策]
+        LEG3[绿色=新增组件]
+        LEG4[灰色=已有组件]
+        LEG5[实线=数据流]
+        LEG6[虚线=控制流/决策]
+    end
+
+    %% 实时链路（VAD先跑，人声结束后整段送AudioProcessor统一标准化+降噪+识别；
+    %% 音频数据流实线直连 CAP→VAD，ROUTER 仅以虚线输出决策，不承载音频）
+    CAP --> VAD --> BUF --> AP
+    ROUTER -. 决策:来源mic .-> VAD
+
+    %% 唤醒链路（独立，不经ROUTER）
+    CAP --> KW
+    KW --> KW_BUF
+    KW --> KW_HIST
+    KW -. 唤醒命中 .-> VAD
+    KW_BUF --> BUF
+
+    %% 文件链路（L0已并入AudioProcessor标准化；BPF+MEDFILT为AudioProcessor内部增强子步骤，enhanced时启用）
+    UPLOAD --> CHECK --> AP
+    ROUTER -. 决策:standard/enhanced .-> AP
+
+    %% 输出
+    AP --> IPC --> WEB
+
+    style ROUTER fill:#d4c5f0,stroke:#7c3aed,color:#000000,stroke-width:2px
+    style AP fill:#f9d4a0,stroke:#e67e22,color:#000000,stroke-width:2px
+    style VAD fill:#b7e4c7,stroke:#16a34a,color:#000000
+    style BUF fill:#b7e4c7,stroke:#16a34a,color:#000000
+    style KW fill:#d9d9d9,stroke:#888,color:#000000
+    style CAP fill:#d9d9d9,stroke:#888,color:#000000
+    style KW_BUF fill:#d9d9d9,stroke:#888,color:#000000
+    style KW_HIST fill:#d9d9d9,stroke:#888,color:#000000
+    style IPC fill:#d9d9d9,stroke:#888,color:#000000
+    style WEB fill:#d9d9d9,stroke:#888,color:#000000
+    style UPLOAD fill:#d9d9d9,stroke:#888,color:#000000
+    style CHECK fill:#d9d9d9,stroke:#888,color:#000000
 ```
-┌─── speechflow 主进程（Windows 纯 CPU）──────────────────────────────┐
-│                                                                     │
-│   麦克风（每 80ms 一帧，16kHz 单声道 16bit）                         │
-│        │                                                             │
-│        └──→ WakeWordDetector(KeywordSpotter)  ←── IDLE 持续检测     │
-│             │ 命中                                                   │
-│             ├→ 取前 3 秒缓冲（deque）                                │
-│             ├→ IPC 广播 wakeword_detected                            │
-│             └→ 记录唤醒历史（供 Web 展示）                           │
-│                                                                     │
-│   ┌──── 语音识别引擎 ASREngine【已实现】────────────────────────┐  │
-│   │  唯一一份模型（~160MB） + miniaudio 解码 + 串行锁            │  │
-│   │     ├── OfflineASR（文件转写）【已实现】                     │  │
-│   │     └── StreamASR（实时转写，_asr_stream + feed_stream）【已实现】 │
-│   └─────────────────────────────────────────────────────────────┘  │
-│                                                                     │
-│   Web 管理后台（127.0.0.1:19531，FastAPI + uvicorn 后台线程）        │
-│     ├── / 状态 + 唤醒词列表 + 唤醒历史 + 监听状态指示               │
-│     ├── /api/wakewords（GET/DELETE/TOGGLE）                              │
-│     ├── /ws/train 添加唤醒词                                        │
-│     ├── /api/transcribe【已实现】                                   │
-│     └── /ws/asr【已实现，桥接 IPC realtime_text/final_text】        │
-│                                                                     │
-│   IPC 服务器（127.0.0.1:19530，TCP 行式 JSON 广播）                  │
-└─────────────────────────────────────────────────────────────────────┘
+
+**架构说明（当前实现 vs 目标架构）：**
+
+| 对比项 | 当前实现（代码现状） | 目标架构 |
+|:-------|:---------------------|:---------|
+| 实时降噪 | ❌ 不存在 | AudioProcessor 内部 OfflineSpeechDenoiser 整段降噪，VAD 判停后做一次，**无人说话零开销**（不再需要 Online 逐帧 7×24 空转） |
+| 文件降噪 | noisereduce 库（L1，`asr/preprocess.py`） | OfflineSpeechDenoiser（GTCRN），与实时共用同一实例；**1 种调用方式**（Offline 整段） |
+| VAD | ❌ 能量检测（RMS + 自适应底噪），在降噪之后 | SileroVAD 模型级，**在降噪之前**；跑在固定数值归一（int16→float32）后的帧上、不做自适应音量归一；人声结束后整段送 AudioProcessor 统一处理 |
+| 输入标准化（原 L0） | 文件路径单独 `preprocess.py`（声道/重采样/音量/静音裁剪） | **并入 AudioProcessor 内部标准化**（声道/重采样/音量归一，**去静音裁剪**），实时和文件共用 |
+| ASR 引擎 | Zipformer 流式（`OnlineRecognizer`，`asr/engine.py`） | Paraformer 非流式整句识别（`OfflineRecognizer`），归入 AudioProcessor |
+| 标点恢复 | CT-Transformer 单独组件（PUNCT） | 归入 AudioProcessor |
+| 增强级（BPF+MEDFILT） | ❌ 未实现 | AudioProcessor 内部增强子步骤（标准化之后、降噪之后执行），输入恒为 16kHz 单声道，滤波器参数不因采样率错位 |
+| 链路路由 | ❌ 未实现，只有 preprocess 参数 | AudioRouter 服务所有输入源，按来源（mic/file）+ model 参数选链 |
+| AudioProcessor | ❌ 未实现，标准化/降噪/ASR 分散 | 统一封装标准化 + 降噪 + ASR + 标点恢复，全系统唯一实例 |
+| model_applied 响应字段 | ❌ 未实现 | 响应中回显实际生效链路 |
+| 唤醒链路 | 与实时路径共享 CAP 输出 | 保持独立，CAP 直接连 KW，不经 ROUTER（KWS 需原始音频，不经过降噪） |
+
+**三条路径（数据流与决策分离表述）：**
+
+> 说明：`ROUTER`（预处理策略路由）是**决策节点**——只决定用哪条处理链，不处理音频本身，因此不出现在下面的数据流里。数据流只描述音频实际经过的处理步骤。
+
+| 路径 | 触发条件 | 音频数据流 | 决策 |
+|:-----|:---------|:-----------|:-----|
+| 实时识别 | 唤醒命中后进入聆听状态 | 麦克风采集的音频 → 逐帧语音活动检测（判断有没有人声）→ 累积整段语音缓冲 → 统一识别（标准化+降噪+识别+标点）→ 识别结果广播给外部程序 + 显示在管理页面 | 唤醒命中时 ROUTER 决策：麦克风来源，不用增强级 |
+| 文件转写 | 用户上传录音文件 | 上传的音频文件 → 格式/大小校验 + 解码 → 统一识别（标准化+降噪+[可选增强级]+识别+标点）→ 识别结果广播给外部程序 + 显示在管理页面 | ROUTER 按 `model` 参数决策是否启用增强级（带通滤波+脉冲抑制） |
+| 唤醒检测 | 持续运行（7×24） | 麦克风采集的音频 → 唤醒词检测（用原始音频，不降噪、不经过 ROUTER） | 无 |
+
+**关键设计决策：**
+
+1. **VAD 先跑、降噪后做**：SileroVAD 本身噪声鲁棒，不需要先降噪再 VAD。人声结束后整段送 AudioProcessor 统一处理。（采样率说明：Silero VAD 支持 8k/16k 两种采样率，本项目 AudioCapture 输出 16kHz 正好匹配。**VAD 输入需做固定数值归一（int16→float32 [-1,1]）——这是 sherpa-onnx 输入契约，任何输入都要做；不做自适应音量归一（peak/RMS）——SileroVAD 对中等增益鲁棒，但极端响度会降低判定精度，保持响度稳定更准。**）
+2. **消除 OnlineSpeechDenoiser**：实时和文件路径统一使用 OfflineSpeechDenoiser 整段降噪，代码复杂度大幅降低。
+3. **CPU 空闲时零开销**：无人说话时降噪模型不运行，只有 VAD 判停后做一次整段降噪。
+4. **唤醒前缓冲音频也被降噪**：唤醒前 3 秒缓冲的原始音频，在 VAD 判停后和后续音频一起整段降噪，不再丢失开头。
+5. **L0 并入 AudioProcessor，去掉静音裁剪**：输入标准化（声道/重采样/音量归一）对任何输入都无副作用，实时和文件完全共用同一条处理链。**去掉首尾静音裁剪**——Paraformer 对静音天然鲁棒，裁剪反而有误裁语音开头弱音的风险，且收益（省算力）有限。
+
+> **当前实现（代码现状）**：以下为实际代码运行的组件关系图。所有组件均为灰色实线（已实现），虚线为数据流/控制流。与上方目标架构对照，可清晰看到哪些功能尚未实现。
+
+```mermaid
+flowchart TB
+    subgraph MIC_SECTION[麦克风输入]
+        CAP[AudioCapture<br/>80ms帧 16kHz]
+    end
+
+    subgraph KWS_SECTION[唤醒链路]
+        KW[WakeWordDetector<br/>KWS Zipformer]
+        KW_BUF[唤醒前缓冲<br/>deque 3秒]
+        KW_HIST[唤醒历史记录]
+    end
+
+    subgraph LIVE_SECTION[实时转写 聆听状态]
+        VAD[人声判定<br/>能量检测RMS+自适应底噪]
+        ASR_IN[流式识别<br/>逐帧 feed_stream]
+        TMOUT[回落判定<br/>静音≥2s / 超时15s]
+        FINAL[结束识别<br/>finalize_stream 取最终文本]
+    end
+
+    subgraph FILE_PRE[文件转写预处理]
+        L0[L0 基础归一<br/>声道/重采样/音量/静音裁剪]
+        L1[L1 降噪<br/>noisereduce 自适应]
+    end
+
+    subgraph ASR_ENGINE[识别引擎 单实例]
+        ZIP[Zipformer Transducer<br/>OnlineRecognizer]
+    end
+
+    subgraph POST_PROC[后处理]
+        PUNCT[CT-Transformer 标点恢复]
+    end
+
+    subgraph OUTPUT_SECTION[输出]
+        IPC[IPCServer<br/>127.0.0.1:19530]
+        WEB[Web管理后台<br/>127.0.0.1:19531]
+    end
+
+    subgraph FILE_UPLOAD[文件上传]
+        UPLOAD[录音文件 MP3/WAV]
+        CHECK[校验链<br/>格式→大小→解码→ASR就绪]
+    end
+
+    subgraph LEGEND[图例]
+        LEG1[灰色实线 = 已实现组件]
+        LEG2[虚线 = 数据流/控制流]
+        LEG3[橙色虚线框 = 目标架构中合并为AudioProcessor]
+        LEG4[紫色虚线框 = 目标架构中升级为ROUTER]
+    end
+
+    %% 实时链路
+    CAP --> VAD
+    VAD --> ASR_IN
+    ASR_IN --> TMOUT
+    TMOUT --> FINAL
+    FINAL --> PUNCT --> IPC --> WEB
+    ASR_IN -.->|feed_stream| ZIP
+    FINAL -.->|finalize_stream| ZIP
+
+    %% 唤醒链路
+    CAP --> KW
+    KW --> KW_BUF
+    KW --> KW_HIST
+    KW -. 唤醒命中 .-> VAD
+    KW_BUF --> ASR_IN
+
+    %% 文件转写链路
+    UPLOAD --> CHECK --> L0 --> L1 --> ZIP --> PUNCT
+    PUNCT -.->|asr_result广播| IPC
+
+    %% 样式
+    style CAP fill:#d9d9d9,stroke:#666,color:#000
+    style KW fill:#d9d9d9,stroke:#666,color:#000
+    style KW_BUF fill:#d9d9d9,stroke:#666,color:#000
+    style KW_HIST fill:#d9d9d9,stroke:#666,color:#000
+    style VAD fill:#d9d9d9,stroke:#666,color:#000
+    style ASR_IN fill:#d9d9d9,stroke:#666,color:#000
+    style TMOUT fill:#d9d9d9,stroke:#666,color:#000
+    style FINAL fill:#d9d9d9,stroke:#666,color:#000
+    style L0 fill:#d9d9d9,stroke:#666,color:#000
+    style L1 fill:#d9d9d9,stroke:#666,color:#000
+    style ZIP fill:#d9d9d9,stroke:#666,color:#000
+    style PUNCT fill:#d9d9d9,stroke:#666,color:#000
+    style IPC fill:#d9d9d9,stroke:#666,color:#000
+    style WEB fill:#d9d9d9,stroke:#666,color:#000
+    style UPLOAD fill:#d9d9d9,stroke:#666,color:#000
+    style CHECK fill:#d9d9d9,stroke:#666,color:#000
 ```
+
+**当前实现与目标架构的差异对照见上方「架构说明」表**（此处不再重复）。
 
 ### 2.2 状态机（两状态：idle / listening）
 
-**现行主循环（已实现）**：检测唤醒词 → 取缓冲 → 记录并广播 → 重置检测器与缓冲 → 回 IDLE。全程 `_is_processing` 标志保护，处理期间不重复响应命中，但持续喂帧给检测器以避免漏检。
+#### 状态定义
 
-**并行状态机（已实现，采用方案 A）**：
+| 状态 | 含义 | 进入时机 |
+|:-----|:-----|:---------|
+| `idle`（监听中） | 系统在线，等待唤醒词 | 常态；聆听结束回落 |
+| `listening`（聆听中） | 唤醒已命中，正在听用户说话 | 唤醒词命中瞬间 |
 
+#### 状态转移
+
+```mermaid
+stateDiagram-v2
+    [*] --> IDLE : 系统启动
+    IDLE --> LISTENING : 唤醒词命中 / 路由决策实时链 / 语音活动检测开始 / 缓冲音频帧 / 广播唤醒事件
+    LISTENING --> IDLE : 连续静音达到2秒且最短展示达到0.8秒 / 整段送统一识别 / 广播最终文本 / 回落
+    LISTENING --> IDLE : 聆听超时达到15秒 / 强制回落 / 记录警告
+
+    note right of IDLE : 只跑唤醒词检测；冷却期3秒（回落时重置，方案B）
+    note right of LISTENING : 决策路由后进入聆听；防打断靠仅空闲状态响应；回落时重置冷却
 ```
- IDLE(idle) ──KWS命中──→ RECORDING(listening) ──静音≥2s──→ IDLE(idle)
-(只跑KWS)          (KWS+ASR)     说话结束      (final_text广播+回落)
-```
 
-> 实现说明：主循环以 `_listen_state`（`idle`/`listening`）驱动，进入 listening 时 `_set_listen_state("listening")` 广播 `state_changed` 并建设 `_asr_stream`；`_main_loop` 持续把帧喂给 ASR `feed_stream`，产生 `realtime_text` 增量；静音 ≥ 2s 且展示 ≥ 0.8s 后 `_finalize_listening()` 广播 `final_text` 并回落 `idle`。沿用 `_is_processing` 标志兼容现有主循环，冷却期（3s）在 listening 期间暂停计时（方案 A）。
+#### 转移规则
 
-**与监听状态指示（需求 §2.6）的衔接——采用方案 A**：
-- 进入 RECORDING（即「聆听中 listening」）期间**暂停 KWS 冷却期计时**，回落完全由「连续静音 ≥ 2 秒（且最短展示 ≥ 0.8 秒）」决定（见下文冷却期说明）。避免在「用户唤醒后思考超过 2 秒」的窗口里冷却期仍计时、导致指令丢失。
-- `state_changed` 事件由主循环在 IDLE ↔ RECORDING 切换时驱动：进入 RECORDING 广播 `{"event":"state_changed","state":"listening","wake_word":<命中词>}`；回落 IDLE 广播 `{"event":"state_changed","state":"idle","wake_word":null}`。事件字段定义见需求 §3.2。
-- 静音回落采用轻量能量检测（不引入额外 VAD 模型，符合需求 §2.6 产品约束）；最短展示 0.8s、静音阈值 2s 为固定常量（见 §5）。
+| 转移 | 触发条件 | 动作 |
+|:-----|:---------|:-----|
+| IDLE → LISTENING | 唤醒词命中（且当前为 idle） | ROUTER 决策实时链；VAD 开始检测；缓冲音频帧；广播 `wakeword_detected` |
+| LISTENING → IDLE | VAD 连续静音 ≥ 2s 且最短展示 ≥ 0.8s | 整段送统一识别；广播 `final_text`；清空残留缓冲；回落 idle |
+| LISTENING → IDLE（兜底） | 聆听超时 ≥ 15s | 强制回落；记录 warning；**不提交转写（丢弃整段缓冲）** |
 
-**主循环保护兼容**：现行主循环以 `_is_processing` 标志避免重复响应命中，两状态机以 `_listen_state`（RECORDING=listening）取代该标志；冷却期（3s）仍作用于 IDLE→RECORDING 后的误重触发防护，但与方案 A 一致——RECORDING 期间冷却期不计时。
+#### 状态切换对外事件
+
+| 事件 | 触发 | 携带字段 |
+|:-----|:-----|:---------|
+| `state_changed` | 进入 LISTENING | `{"state":"listening","wake_word":<命中词>}` |
+| `state_changed` | 回落 IDLE | `{"state":"idle","wake_word":null}` |
+
+#### 聆听中不被打断：响应 gate（设计要点）
+
+主循环对唤醒命中结果的响应条件为 `result is not None and self._listen_state == "idle"`——listening 期间状态恒非 idle，**即使检测到唤醒词也不触发**。这是"聆听中不被打断"的真正保障，与冷却期无关。
+
+#### 冷却期作用域（现行 vs 目标）
+
+| 方案 | 冷却起点 | 效果 | 缺陷 |
+|:-----|:---------|:-----|:-----|
+| 方案 A（现行代码） | 唤醒命中时刻 | 聆听中不额外"重新武装" | **长指令（聆听>3s）回落后冷却已过期，防重复失效** |
+| 方案 B（目标架构） | 回落 idle 时刻 | 回落后 3s 内防重复，3s 后可再唤醒 | 无（与行业"处理完成重新武装"一致） |
+
+**冷却期的唯一价值**：回落后的防重复触发（用户连喊唤醒词、话音刚落又立刻唤醒）。listening 期间不需要冷却期——由响应 gate 兜底。目标架构：回落 idle 时调用 `detector.reset_cooldown()`。
+
+#### VAD 判停（替代能量检测）
+
+- 静音回落采用 VAD 模型（sherpa-onnx `VadModel`，模型选 SileroVAD 或 TenVAD），替代原有轻量能量检测。
+- **执行时机（关键）**：VAD 仅 `listening` 状态执行——只有聆听中才需要判停；`idle` 状态只做唤醒词检测 + 环形缓冲，**不跑 VAD**（否则 VAD 模型每帧空转，白耗 CPU）。
+- 最短展示 0.8s 为**固定常量**；静音回落阈值默认 2s、**可配置**（`wake_word.silence_fallback_seconds`，0.5–5s，见 §5 与需求 §2.6）。
+- VAD 输入为固定数值归一（int16→float32）后的帧，不做自适应音量归一（详见 §3.6.2 设计要点）。
 
 ### 2.3 音频流细节
 
 - 帧大小：80ms（1280 samples @ 16kHz），由 `audio/capture.py` 回调产出。
+- **16kHz 的来源**：麦克风声卡原生采样率通常为 44.1k/48k。`AudioCapture` 通过 PortAudio 请求 16kHz，**能否成功取决于底层 host API 是否支持采样率转换**（Windows WASAPI 共享模式通常可以；不支持时 InputStream 打开失败报错，见 §3.1「采样率契约」）。"16kHz"是**有条件成立的软件契约**，后续所有 16kHz 假设（缓冲容量、VAD 输入、AudioProcessor 标准化）均以此为据。
 - 环形缓冲：当前 `main.py` 使用固定长度 `deque`（maxlen = 3s/帧长）保存唤醒前音频；历史设计中的 `audio/ring_buffer.py` 已不再被主流程引用（保留文件供其他用途）。
-- 唤醒后音频流（规划）：同一帧同时送入 KWS stream 与 ASR stream（两个独立 sherpa-onnx stream 实例）。
+- 唤醒后音频流（目标架构）：同一帧同时送入唤醒词检测 stream（原始音频，不经 ROUTER）与实时处理链（语音活动检测 → 整段缓冲 → 统一识别）。
 
 ---
 
@@ -126,80 +341,372 @@ created: 2026-07-12
 ### 3.1 audio/capture.py【已实现】
 
 - 类 `AudioCapture`，回调模式（非阻塞），每 80ms 回调一次，输出 int16 numpy 数组。
+- **采样率契约（关键）**：构造参数 `sample_rate`（默认 16000，来自 `config.yaml audio.sample_rate`）通过 `sd.InputStream(samplerate=...)` 向 PortAudio 请求。**PortAudio 本身不保证做采样率重采样**——能否以 16kHz 打开输入流取决于底层 host API 与驱动：
+  - **Windows WASAPI 共享模式**：系统音频引擎支持自动采样率转换（ASRC），通常可以满足 16kHz 请求（即使声卡原生 44.1k/48k）；
+  - **其他 host API / 独占模式 / 驱动不支持时**：PortAudio 直接抛 `Invalid sample rate`（PaErrorCode -9997），`InputStream` 打开失败 → `AudioCaptureError`，**不会悄悄重采样**。
+  - 因此"回调产出恒为 16kHz"是**有条件成立的软件契约**（前提：InputStream 成功打开），不是声卡硬件事实，也不是 PortAudio 无条件保证。全链路（VAD 输入、缓冲容量计算、AudioProcessor 输入）的 16kHz 假设均以此为据。
+- **声道契约（关键）**：Silero VAD 的模型输入形状为 `(batch, 1, samples)`，**只接受单声道**——立体声直接推理失败或行为异常（官方推理代码不做声道下混）。VAD 在 AudioProcessor **之前**直接消费 AudioCapture 输出，因此**单声道必须由 AudioCapture 层保证**（`channels=1` 请求 + 回调内 `indata[:, 0]` 取第一列），**下游无兜底**（AudioProcessor 的 `mean(axis=1)` 救不了 VAD）。
+- **采样率契约的边界**：若未来修改 `audio.sample_rate`（如改为 48kHz），必须同步检查：
+  - VAD（Silero VAD 仅支持 8k/16k）需在 VAD 前重采样；
+  - `main.py` 缓冲容量计算（`buffer_seconds * sr / samples_per_frame`）与 AudioProcessor 标准化假设。
+- **声道契约的边界**：若未来将 `channels` 改为 2（立体声采集），必须同步在 VAD 前显式下混为单声道——**PortAudio 对声道是映射而非报错，改了 channels=2 程序不会报错但 VAD 会坏掉**（比采样率问题更隐蔽）。
+- **PortAudio 还做了哪些处理**（除采样率请求外，均为底层透明行为）：
+  - **样本格式转换**：回调按 `dtype="int16"` 输出；若设备原生为 float32 等，底层负责转换；
+  - **声道处理**：请求 `channels=1`，底层完成多声道输入到单声道的映射（回调内再 `indata[:, 0]` 取一列）；
+  - **缓冲与时序**：`blocksize=80ms 帧长` 决定每次回调的样本数，底层按音频时钟调度回调；
+  - **状态上报**：回调的 `status` 参数报告输入溢出（overflow）等异常，`AudioCapture` 记录到日志。
+- **设备选择**：`_find_device()` 自动选择第一个可用物理输入设备（跳过「声音映射器 / 主声音捕获」等虚拟设备）；支持 `device` 配置指定设备 ID，无效时回退自动选择。
 - 设备断开时自动重连（指数退避，最大间隔 30s）。
 - 边界：设备不可用抛出 `AudioCaptureError`，上层捕获后重试 / 退出。
 
-### 3.2 唤醒前缓冲（main.py deque）【已实现】
+### 3.2 缓冲体系（环形缓冲 + 整段缓冲）【已实现 + 目标架构扩展】
 
-- `WakeFlowListener._audio_buffer`：固定长度 `deque`，单位「帧」。
+**环形缓冲（唤醒前暂存，idle 期间持续累积）：**
+
+- `WakeFlowListener._audio_buffer`：固定长度 `deque`（maxlen = `pre_trigger_seconds`），单位「帧」。
+- **idle 期间每帧追加**，自动丢弃最旧，恒保留最近 pre_trigger 秒的原始音频。
 - 容量计算：`buffer_seconds * 16000 / samples_per_frame`，避免误算成「样本数」导致缓冲时长失效。
 - `get_buffer_audio(seconds)`：合并 deque 帧，取最后 N 秒样本。
 
+**整段缓冲（一次 listening 周期的语音累积，目标架构）：**
+
+> 目标架构下缓冲是「**预喂 3s + 唤醒后累积**」两段拼接成整段，判停后一次性送 AudioProcessor。生命周期如下（实现必读，防缓冲残留污染下次转写）：
+
+1. **唤醒命中（idle → listening）**：取环形缓冲最后 `pre_trigger` 秒 → **预喂进整段缓冲**（保证开头不丢，对应需求 §2.2「唤醒前 3 秒的缓冲音频 + 唤醒后的持续音频一并送」）→ **清空环形缓冲**；
+2. **listening 期间**：VAD 检测（仅此状态跑）；每帧追加到整段缓冲；**环形缓冲不再追加**（音频只进整段缓冲，回落 idle 后恢复追加）；
+3. **判停（静音 ≥2s 且展示 ≥0.8s）**：整段缓冲取**不可变副本**（`np.copy()` 深拷贝，防切片视图陷阱）提交后台转写线程 → **立即清空整段缓冲**（转写期间新音频不混入本次任务，避免后台读取与主循环写入竞态）；
+4. **转写期间（已判停、未回落）**：主循环继续跑，VAD 继续检测、新音频继续累积到整段缓冲，但**忽略再次判停**（单轮语义——一次唤醒只转写一段，不重复提交）；
+5. **转写完成回调回落 idle**：清空转写期间累积的残留缓冲（丢弃——转写期间的语音不重复转写）；环形缓冲从回落起重新累积，保证下次唤醒取到的恒为 idle 期间最近 pre_trigger 秒。
+
 ### 3.3 wakeword/detector.py【已实现】
 
-- 类 `WakeWordDetector`，内部为 `sherpa_onnx.KeywordSpotter`（基于 Zipformer 编码器的中文 Transducer 模型）。
+#### 概览
+
+- 类 `WakeWordDetector`：内部为 `sherpa_onnx.KeywordSpotter`（Zipformer 编码器的中文 Transducer 模型）。
 - **关键决策**：模型文件优先用 **fp32**（Windows 下 int8 量化版可能有兼容性问题），回退 int8。
-- **拼音转换**：使用 `pypinyin`（含多音字纠正表 `_PINYIN_TONE_OVERRIDES`，如「肖」→xiāo），**而非** `sherpa-onnx-cli text2token`——这是对早期方案的修正。
-- 公开接口：
-  - `__init__(model_dir, keywords_file, threshold=None, cooldown_seconds=None, num_threads=None)`：`threshold`/`cooldown_seconds`/`num_threads` 默认 `None`，内部回退到类常量（`DEFAULT_THRESHOLD=0.25`、`DEFAULT_COOLDOWN_SECONDS=3.0`、`DEFAULT_NUM_THREADS=1`）；`keywords_score` 为类常量 `DEFAULT_KEYWORDS_SCORE=1.0`，不通过构造函数传入。
-  - `process(frame) → Optional[tuple[str, float]]`：返回 `(唤醒词, 置信度)`；sherpa-onnx KWS 不输出置信度，第二项固定 `None`。
-  - `reload_keywords()`：热加载 `keywords.txt`（重建设整个 Spotter，因关键词在构造时读取）。
-  - `add_keyword_chinese(text)` / `remove_keyword_chinese(text)`：运行时增删，写入 `keywords.txt` 后自动 `reload_keywords()`。
-  - `reset()` / `reset_cooldown()`：唤醒处理完成后清理状态。
-  - 废弃：`add_model` / `remove_model` / `update_classifier`（调用即抛 `NotImplementedError`）。
-- 并发安全：`_lock` 保护 `_spotter`/`_stream` 引用，避免与 `reload_keywords` 竞争。
+- **拼音转换**：用 `pypinyin`（含多音字纠正表 `_PINYIN_TONE_OVERRIDES`，如「肖」→xiāo），**而非** `sherpa-onnx-cli text2token`。
+- **并发安全**：`_lock` 保护 `_spotter`/`_stream` 引用，避免与 `reload_keywords` 竞争。
+
+#### 公开接口
+
+| 方法 | 签名 | 说明 |
+|:-----|:-----|:-----|
+| 构造 | `__init__(model_dir, keywords_file, threshold=None, cooldown_seconds=None, num_threads=None)` | 参数传 `None` 时回退类常量（默认值见下表） |
+| 检测 | `process(frame)` | 返回 `Optional[str]`：命中返回唤醒词文本，未命中返回 `None`。sherpa-onnx KWS 为阈值二值触发，不输出置信度，故返回值不含置信度 |
+| 热更新阈值 | `set_threshold(threshold)` | 设置页 sensitivity 接线；校验 0~1，更新后重建 Spotter 使阈值生效（阈值在构造时传入，不支持运行时修改） |
+| 热加载 | `reload_keywords()` | 重新读取 `keywords.txt` 并重建整个 Spotter（关键词在构造时读取，必须重建才能生效） |
+| 增删 | `add_keyword_chinese(text)` / `remove_keyword_chinese(text)` | 运行时增删，写回 `keywords.txt`；**`reload_keywords()` 由上层统一触发**（web/server.py `_sync_keywords_file` 调用，避免一次增删触发两次全量 ONNX 重建） |
+| 清理 | `reset()` / `reset_cooldown()` | 唤醒处理完成后清理状态 |
+
+**构造参数默认值（传 `None` 时回退到类常量）：**
+
+| 参数 | 类常量 | 默认值 |
+|:-----|:-------|:-------|
+| `threshold` | `DEFAULT_THRESHOLD` | 0.25 |
+| `cooldown_seconds` | `DEFAULT_COOLDOWN_SECONDS` | 3.0 |
+| `num_threads` | `DEFAULT_NUM_THREADS` | 1 |
+| `keywords_score`（不通过构造传入） | `DEFAULT_KEYWORDS_SCORE` | 1.0 |
+
+#### 废弃接口（调用即抛 `NotImplementedError`）
+
+| 方法 | 替代方式 |
+|:-----|:---------|
+| `add_model` | 改用 `add_keyword_chinese()` |
+| `remove_model` | 编辑 `keywords.txt` 后调 `reload_keywords()` |
+| `update_classifier` | 无需分类器（sherpa-onnx KWS 用文本配置） |
 
 ### 3.4 utils/ipc.py【已实现】
 
+#### 概览
+
 - 类 `IPCServer`：绑定 `127.0.0.1:port`（默认 19530），后台线程 accept，支持多客户端。
-- `broadcast(event_dict)`：序列化为 JSON 行发给所有客户端；客户端断开自动清理。
-- 新增 `subscribe(callback)`：进程内回调订阅（供 `WS /ws/asr` 桥接，无需 TCP 连接）。
-- 事件：`wakeword_detected`（已实现）、`state_changed`（已实现）、`realtime_text`/`final_text`（已实现，实时转写桥接用）、`asr_result`（已实现，文件转写广播）。
-- 边界：端口被占用时换端口并警告；客户端异常不影响服务端。
+- 边界：**IPC 端口被占用时构造抛错**（bind EADDRINUSE），由上层处理；**Web 端口**（ipc.port+1）被占用时由 main.py `_find_free_port` 顺延找空闲端口（见 §4 初始化流程）；客户端异常不影响服务端。
+
+#### 公开接口
+
+| 方法 | 说明 |
+|:-----|:-----|
+| `broadcast(event_dict)` | 序列化为 JSON 行广播给所有客户端；客户端断开自动清理 |
+| `subscribe(callback)` | 进程内回调订阅（供 `WS /ws/asr` 桥接，无需 TCP 连接）；返回取消订阅函数 |
+
+#### 广播事件
+
+| 事件 | 状态 | 触发 |
+|:-----|:-----|:-----|
+| `wakeword_detected` | 已实现 | 唤醒词命中 |
+| `state_changed` | 已实现 | 监听状态切换（idle/listening） |
+| `realtime_text` / `final_text` | 已实现 | 实时转写桥接（中间文本/最终文本） |
+| `asr_result` | 已实现 | 文件转写完成广播 |
 
 ### 3.5 web/server.py【已实现（部分）】
 
-- 类 `WebServer`（FastAPI），后台线程 + uvicorn 启动，`host=127.0.0.1`，`port=ipc.port+1=19531`。
-- 已实现路由：`/`、`/api/status`、`/api/config`（GET/POST）、`/api/wakewords`（GET）、`/api/wakewords/{name}`（DELETE）、`/api/wakewords/toggle`（POST，启用/停用唤醒词）、`/ws/train`（WebSocket 添加）、`POST /api/transcribe`（文件转写）、`WS /ws/asr`（实时转写桥接）。
-- **契约实现细节（与需求文档 §3.1 对齐）**：
-  - `GET /api/status`：`get_status()` 返回 `running`/`is_processing`/`mic`/`wake_words`/`last_detection`/`history`/`listen_state`/`dropped_frames` 八字段（`_listener is None` 时回退 `{"running": false, "mic": null, "last_detection": null, "listen_state": "idle"}`）。`listen_state` 由 §2.6 实现。
-  - `GET /api/wakewords`：返回对象 `{"wake_words":[{name, active}]}`（注意是对象包裹数组，非裸数组），数据来自 `_wakewords_for_api()` 读取 `wakewords_state.json`（权威状态文件），支持 `active` 启停状态。
-- **`POST /api/transcribe`（已实现）**：`__init__` 注入 `asr` 参数（`OfflineASR` 或 `None`）。错误码与需求 §3.1 严格对齐：
-  - `asr=None`（识别引擎未就绪，模型加载失败）→ **503**；
-  - 读取/解码上传文件失败（文件损坏、格式合法但解码异常）→ **400**；
-  - 非 MP3/WAV（按扩展名 + `content-type` 判定）→ **415**；
-  - 单文件 > 25 MB（26214400 字节）→ **413**；
-  - `preprocess` / `source` / `keep` 取值非法 → **422**。
-  > 注意：此前把"解码失败"误写为 415、"格式不支持"与之混淆，现按需求校正为 400（解码）/ 415（格式）。
+#### 概览
 
-  - 调用 `asr.transcribe_bytes(raw, preprocess, source, keep)`，成功返回 `{text, duration, segments, preprocess_applied}`（对齐需求 §3.1，`preprocess_applied` 回显实际生效级别 `none`/`l0`/`l0+l1`）。
-  - 校验顺序固定：**格式（扩展名/content-type）→ 大小（25MB）→ 读取解码 → 预处理 → ASR**，避免先读大文件才报错。
-  - 完成转写后若 `source=service` 且 `keep=true`，落盘原始文件到 `uploads/<yyyy-mm-dd>/<source>_<timestamp>_<原文件名>`（详见 §3.6「文件保存策略」）；`keep=false`（默认）不写盘，转写结束即清理临时文件。保存失败仅打 `warning`，**不阻塞**转写结果返回。
-  - 成功响应后广播 IPC `asr_result`（`wake_word=null`，因文件转写无唤醒词）。
-- **`WS /ws/asr`（已实现，需求 §3.1 形态 B）**：通过 `self._ipc.subscribe(_on_event)` 订阅 IPC 广播，用 `asyncio.run_coroutine_threadsafe` 把事件跨线程调度到 WS 所在事件循环发送。映射关系：
-  - IPC `realtime_text` → WS `asr_partial`（`text`/`wake_word`/`timestamp`）
-  - IPC `final_text` → WS `asr_result`（`text`/`wake_word=null`/`timestamp`）
-  - IPC `asr_result` → WS `asr_result`（`text`/`wake_word`/`duration_seconds`/`timestamp`）
-  - IPC `wakeword_detected` → WS `wakeword`（`wake_word`/`timestamp`）
-  - 注意：WebServer 先创建、`ipc` 后启动，故 `main.py` 在 IPC 启动后调用 `web_server.set_ipc(self._ipc)` 回填，否则订阅被跳过。
+- 类 `WebServer`（FastAPI）：后台线程 + uvicorn 启动，`host=127.0.0.1`，`port=ipc.port+1=19531`。
+- **路由总览**：
 
-### 3.6 语音识别引擎（asr/）【已实现】
+| 方法 | 路径 | 用途 | 状态 |
+|:-----|:-----|:-----|:-----|
+| GET | `/` | 管理页面（Vite 构建产物，缺失时回退旧模板） | 已实现 |
+| GET | `/api/status` | 运行状态（见下方小节） | 已实现 |
+| GET/POST | `/api/config` | 读取/更新配置（白名单 deep-merge） | 已实现 |
+| GET | `/api/wakewords` | 唤醒词列表 | 已实现 |
+| POST | `/api/wakewords/toggle` | 启用/停用唤醒词 | 已实现 |
+| DELETE | `/api/wakewords/{name}` | 删除唤醒词 | 已实现 |
+| WS | `/ws/train` | WebSocket 添加唤醒词 | 已实现 |
+| POST | `/api/transcribe` | 录音文件转写（见下方小节） | 已实现 |
+| WS | `/ws/asr` | 实时转写桥接（见下方小节） | 已实现 |
 
-新增 `asr/engine.py`、`asr/offline.py`、`asr/preprocess.py`，实现「一份模型、多场景共用」：
+#### GET /api/status
 
-- `ASREngine`：整个程序唯一实例，加载 `OnlineRecognizer`（`from_transducer`），持有 miniaudio 解码与串行锁（`threading.Lock`，同一时刻只一个转写任务）。
-  - `transcribe_bytes(raw: bytes, preprocess: str = 'auto', source: str = 'web', keep: bool = False, original_name: str = 'unknown') → dict`：
-    1. **解码**：miniaudio（或 soundfile）解码为 PCM，失败抛 `DecodeError`（→ 上层映射 400）；
-    2. **预处理**：送 `asr/preprocess.py`（见 §3.7），按 `preprocess` 级别执行 L0/L1，返回 `(pcm, applied_level)`；
-    3. **分块喂帧**：重采样 16kHz 单声道 → 分块（0.5s/块）→ 循环解码 → 返回 `{text, duration, segments, preprocess_applied}`；
-    4. **落盘**：若 `keep=True`，在解码完成后、返回前，将原始 `raw` 保存至 `uploads/`（见下方「文件保存策略」）。
-  - `create_stream()`：为实时转写预埋（返回独立 sherpa-onnx stream 实例；实时路径**不**走预处理层，见 §3.7 边界）。
-- `OfflineASR`：薄封装，不持有模型，委托 `ASREngine.transcribe_bytes`；`transcribe_bytes(raw, preprocess, source, keep, original_name) → {text, duration, segments, preprocess_applied}` 对齐需求 §3.1。
-- **标点恢复**：`ASREngine` 加载 `models/punct-zh/model.onnx`（sherpa-onnx `OfflinePunctuation`，CT-Transformer 架构），对转写结果自动补回标点。缺失/加载失败/推理异常时降级为无标点输出（原样返回），不阻断 ASR 主链路。`add_punctuation(text)` 在文件转写（`_do_transcribe`）和实时转写（`_finalize_listening`）的最终文本阶段各调用一次。
-- **热词文件生成**：`_build_hotwords_file()` 从唤醒词权威状态文件（`wakewords_state.json`）提取 `active=true` 的唤醒词，去除标点空白后写入 `models/hotwords.txt`（每行一个词）。有热词时 `OnlineRecognizer` 使用 `modified_beam_search` 解码（热词偏置加在 logits 上，`hotwords_score` 默认 2.0）；无热词时回退 `greedy_search` 避免性能退化。增删唤醒词后通过 `reload_hotwords()` 双缓冲原子替换 recognizer（无活跃 stream 时执行）。
-- **主流程保护**：`main.py` 用 `try/except` 包住引擎创建，失败仅记日志，`asr=None` 不崩程序（7×24 主链路优先）。
+- 返回 8 字段：`running` / `is_processing` / `mic` / `wake_words` / `last_detection` / `history` / `listen_state` / `dropped_frames`。
+- 服务未启动（`_listener is None`）时回退：`{"running": false, "mic": null, "last_detection": null, "listen_state": "idle"}`。
+- `listen_state` 由 §2.6 实现。
 
-**文件保存策略（默认即弃 + `keep` 显式落盘）【已实现】**：
+#### GET /api/wakewords
+
+- 返回**对象包裹数组**（非裸数组）：`{"wake_words": [{name, active}]}`。
+- 数据来自 `_wakewords_for_api()` 读取 `wakewords_state.json`（权威状态文件），支持 `active` 启停状态。
+
+#### POST /api/transcribe（已实现；REQ-2.7 扩展规划中）
+
+**入口与注入：**
+- 注入识别引擎（`__init__` 参数）。**已实现**：注入 `OfflineASR`（`asr/offline.py`）；**目标架构（规划中）**：注入对象改为 `AudioProcessor`（删除 `asr/offline.py` 中间层，AudioProcessor 本身就是统一识别入口）。
+- `audio_processor=None`（识别引擎未就绪，模型加载失败）→ **503**。
+
+**校验顺序（固定，避免先读大文件才报错）：**
+
+```
+格式（扩展名/content-type）→ 大小（25MB）→ 读取解码 → 预处理 → ASR
+```
+
+**错误码：**
+
+| 状态码 | 触发条件 |
+|:-------|:---------|
+| 400 | 读取/解码上传文件失败（文件损坏、格式合法但解码异常） |
+| 413 | 单文件 > 25 MB（26214400 字节） |
+| 415 | 非 MP3/WAV（按扩展名 + content-type 判定） |
+| 422 | `preprocess` / `source` / `keep` 取值非法（`preprocess` **现行取值** `auto`/`l0`/`l0l1`/`none`——web/server.py `VALID_PREPROCESS`；**目标架构**简化为 `auto`/`none`，`l0`/`l0l1` 废弃，契约见需求 §3.1）；`model` 取值非法为**规划中**（REQ-2.7，AC-2.7.1） |
+| 503 | 识别引擎未就绪（`audio_processor` 为 None） |
+
+> 修订说明：此前把"解码失败"误写为 415、"格式不支持"与之混淆，现按需求校正为 400（解码）/ 415（格式）。
+
+**处理流程：**
+
+1. 调用 `audio_processor.transcribe_bytes(raw, preprocess, source, keep, model=model)`（`model` 参数为**规划中**，REQ-2.7）；
+2. 成功返回 `{text, duration, segments, preprocess_applied}`（已实现）；**规划中**增加 `model_applied`（对齐需求 §3.1，回显实际生效链路 `standard`/`enhanced`）；
+3. 若 `source=service` 且 `keep=true`，落盘原始文件到 `uploads/<yyyy-mm-dd>/<source>_<timestamp>_<原文件名>`（详见 §3.6「文件保存策略」）；`keep=false`（默认）不写盘，转写结束即清理临时文件；保存失败仅打 `warning`，**不阻塞**转写结果返回；
+4. 成功响应后广播 IPC `asr_result`（`wake_word=null`，因文件转写无唤醒词）。
+
+#### WS /ws/asr（已实现，需求 §3.1 形态 B）
+
+**桥接机制：** 通过 `self._ipc.subscribe(_on_event)` 订阅 IPC 广播，用 `asyncio.run_coroutine_threadsafe` 把事件跨线程调度到 WS 所在事件循环发送。
+
+**事件映射：**
+
+| IPC 广播事件 | WS 事件 | 携带字段 |
+|:-------------|:--------|:---------|
+| `realtime_text` | `asr_partial` | `text` / `wake_word` / `timestamp` |
+| `final_text` | `asr_result` | `text` / `wake_word=null` / `timestamp` |
+| `asr_result` | `asr_result` | `text` / `wake_word` / `duration_seconds` / `timestamp` |
+| `wakeword_detected` | `wakeword` | `wake_word` / `timestamp` |
+
+**注意：** WebServer 先创建、`ipc` 后启动，故 `main.py` 在 IPC 启动后调用 `web_server.set_ipc(self._ipc)` 回填，否则订阅被跳过。
+
+### 3.6 统一音频处理器 AudioProcessor（asr/）【规划中，REQ-2.7/2.9】
+
+> **设计目标**：将输入标准化 + 降噪 + ASR 识别 + 标点恢复统一封装为一个组件 `AudioProcessor`，实时和文件两条路径最终汇聚到此，调用方式完全相同。**VAD 先跑在固定数值归一后的帧上（不做自适应音量归一），人声结束后整段缓冲音频送入 AudioProcessor 统一处理**，因此只需要一套 OfflineSpeechDenoiser 整段降噪，不再需要 OnlineSpeechDenoiser 逐帧降噪。
+
+#### 3.6.1 架构总览
+
+```mermaid
+flowchart TB
+    subgraph INPUT[输入]
+        REALTIME[实时路径 麦克风音频<br/>经语音活动检测后缓冲的整段音频<br/>检测跑在固定数值归一后的帧上]
+        FILE[文件路径 上传文件解码后<br/>原始 PCM]
+    end
+
+    subgraph AP[AudioProcessor<br/>统一处理 实时和文件共用]
+        NORM[输入标准化<br/>声道下混/重采样16kHz/音量归一<br/>原L0，已去静音裁剪]
+        DENOISE[OfflineSpeechDenoiser<br/>GTCRN 深度学习降噪<br/>唯一降噪方式，实时和文件共用]
+        ENH[增强级 BPF→MEDFILT<br/>仅 enhanced=True<br/>输入恒为16kHz单声道]
+        ASR[Paraformer 非流式整句识别<br/>OfflineRecognizer]
+        PUNCT[CT-Transformer 标点恢复]
+    end
+
+    subgraph OUTPUT[输出]
+        RES[text duration segments]
+    end
+
+    REALTIME --> NORM --> DENOISE --> ASR --> PUNCT --> RES
+    FILE --> NORM --> DENOISE --> ASR --> PUNCT --> RES
+    DENOISE -. enhanced分支 .-> ENH
+    ENH --> ASR
+
+    style AP fill:#f9d4a0,stroke:#e67e22,color:#000000,stroke-width:2px
+    style NORM fill:#d9d9d9,stroke:#888,color:#000000
+    style DENOISE fill:#b7e4c7,stroke:#16a34a,color:#000000
+    style ENH fill:#b7d9e4,stroke:#2563eb,color:#000000
+    style ASR fill:#b7e4c7,stroke:#16a34a,color:#000000
+    style PUNCT fill:#d9d9d9,stroke:#888,color:#000000
+```
+
+#### 3.6.2 设计要点
+
+**持有的模型实例（AudioProcessor 是整个程序唯一实例）：**
+
+| 成员 | 模型 | 说明 |
+|:-----|:-----|:-----|
+| 输入标准化（原 L0） | 纯 numpy 逻辑 | `transcribe()` 第一步：多声道下混、重采样 16kHz、归一化 float32 [-1,1]（无静音裁剪）。实时和文件共用，保证送入 sherpa-onnx 的音频满足输入契约 |
+| 降噪 | `OfflineSpeechDenoiser`（GTCRN，`models/denoiser-gtcrn/model.onnx`） | **唯一降噪方式**，实时（VAD 缓冲整段后）和文件（解码后）共用，整段降噪。选型论证见 [音频链路详解 §7](../对外讲解/06-音频链路详解.md) |
+| 增强级 | `asr/preprocess.py::enhanced_preprocess`（BPF→MEDFILT） | `enhanced=True` 时启用；输入必须是标准化后的 16kHz 单声道 PCM（否则滤波器参数错位，见 §3.7）；仅文件路径可能启用，实时恒 `False` |
+| 识别 | `OfflineRecognizer.from_paraformer`（`models/paraformer-zh/`） | 非流式引擎，两条路径共用 |
+| 标点 | `OfflinePunctuation`（`models/punct-zh/`） | 缺失时降级 |
+
+**VAD 相关约束：**
+
+- **VAD 先跑在固定数值归一后的帧上**：SileroVAD 自身噪声鲁棒，不需要先降噪再 VAD。输入做固定 int16→float32 归一（sherpa-onnx 输入契约），**不做自适应音量归一（peak/RMS）**——SileroVAD 对中等增益鲁棒（log-mel 特征），但极端响度会降低判定精度。
+- **VAD 判停分工（关键，实现必读）**：sherpa-onnx 1.13.4 的 VAD 类是 `VadModel`（`VadModel.create(VadModelConfig(silero_vad=SileroVadModelConfig(...)))`；实测 1.13.4 **无 `process()`/`accept_waveform` 方法**）。`is_speech(samples)` 直接接收 float32 样本序列并**返回布尔**（阈值在模型内部，非逐帧概率），**不直接提供"连续静音 ≥ 2s 判停"**。判停由上层 main.py 静音计时器完成：
+  - 每帧 `vad.is_speech(frame_float32)` 得 `is_voice` 布尔（**无需再与阈值比较**）；
+  - 上层维护 `_silence_start_time`：`is_voice=True` 清零，`False` 累计；
+  - 静音连续 ≥ 2s **且** 展示 ≥ 0.8s → `_fallback_to_idle()`。
+  - `SileroVadModelConfig.min_silence_duration` 可配，但本项目的 0.8s 展示、15s 超时、冷却起点均在上层计时器，VAD 配置表达不了。
+- **VAD 采样率约束**：支持 8000 或 16000 Hz（sherpa-onnx `VadModelConfig.sample_rate`），不接受任意采样率。本项目 AudioCapture 输出 16kHz 正好匹配；若未来采集层改采样率，VAD 前必须重采样到 8k/16k。
+- **帧对齐提示（实现必读）**：`VadModel.window_size` 默认 512 样本（32ms@16k），与 80ms 音频帧（1280 样本）非整数倍——`is_speech()` 内部按窗口处理，逐帧直接喂入即可；若实测异常，改为喂 512 样本的整数倍。
+
+**执行策略：**
+
+- **整段降噪的好处**：Offline 整段处理比 Online 逐帧效果更好（有全局上下文），且 CPU 空闲时不运行（只有 VAD 判停后做一次）。
+- **去掉静音裁剪的原因**：Paraformer 对静音段天然鲁棒；裁剪反而有误裁语音开头弱音（气音/轻声/爆破音前奏）的风险，省算力收益有限。
+- **串行锁**：`_transcribe_lock` 保证同一时刻只处理一个识别任务，但不阻塞 KWS 唤醒检测。
+- **转写执行策略（关键，实现必读）**：`transcribe()` 是 CPU 密集推理（数百 ms~数秒），**不能在主循环线程内同步执行**——否则文件转写持锁时主循环卡在等锁、KWS 停止，违背需求 §2.3「文件转写与麦克风唤醒互不影响」。
+  - **实时路径**：VAD 判停后，主循环把整段缓冲 PCM **提交后台转写工作线程**（携带回调：广播 `final_text`、回落 idle），主循环**立即继续**（KWS 不中断）；
+  - **文件路径**：`POST /api/transcribe` 在 FastAPI 线程池调 `transcribe_bytes()`，同样持锁；
+  - **串行语义**：共用同一把锁，谁先提交谁先执行；文件转写进行中时，实时识别推迟到其完成（`final_text` 延迟，§2.9「≤2s 收尾」在繁忙时无法保证，记于 §8）；
+  - 实现参考：主循环持 `ThreadPoolExecutor(1)` 或专用工作线程 + 任务队列。
+
+#### 3.6.3 公开接口
+
+```python
+class AudioProcessor:
+    def __init__(self, model_dir: str, denoiser_model: str, ...):
+        """初始化统一实例：加载 Paraformer + OfflineSpeechDenoiser + 标点恢复模型"""
+
+    def transcribe(self, pcm: np.ndarray, sr: int, enhanced: bool = False,
+                   normalize: bool = True) -> dict:
+        """统一识别入口：标准化 → 降噪 → [增强级] → ASR → 标点恢复
+
+        两条路径最终都调用此方法，调用方式完全相同：
+          - 实时路径：VAD 判停后，将整段缓冲 PCM 传入（enhanced=False, normalize=True）
+          - 文件路径：解码后 PCM 传入（enhanced 由 model 参数决定；
+            normalize 由 preprocess 参数决定，见 transcribe_bytes）
+
+        内部处理顺序（契约固定）：
+          ① 输入标准化（声道下混 / 重采样16kHz / 音量归一，无静音裁剪；
+             normalize=False 时跳过，调用方需保证输入为 16kHz 单声道）
+          ② OfflineSpeechDenoiser 整段降噪（输入契约同标准化：16kHz 单声道；
+             normalize=False 时由调用方保证）
+          ③ [BPF → MEDFILT]（仅 enhanced=True，增强链路；调用 asr/preprocess.py 的
+             enhanced_preprocess()，输入必须是 ① 标准化后的 16kHz 单声道 PCM）
+          ④ Paraformer 非流式识别
+          ⑤ CT-Transformer 标点恢复
+
+        参数:
+            pcm: int16 numpy 数组（任意声道数，任意采样率）
+            sr: 采样率
+            enhanced: 是否启用增强链路（BPF+MEDFILT），默认 False
+            normalize: 是否执行输入标准化，默认 True；
+                文件路径 preprocess="none" 时传 False（跳过标准化，降噪/ASR 照常）
+
+        返回:
+            {
+              text: str,           # 识别文字（标点恢复后）
+              duration: float,     # 输入音频时长（秒，按输入样本数 ÷ sr 计，与处理后时长无关）
+              segments: list,      # 分段时间戳（规划版本恒为空 []，调用方需兼容空列表）
+              preprocess_applied: str,  # 实际生效预处理标识，回填规则见下
+            }
+
+        返回字段 preprocess_applied 回填规则（由 AudioProcessor 内部各步骤逐步确定）：
+          - normalize=True 且标准化步骤执行成功 → 初始置 "l0"
+          - enhanced=True 且增强级（BPF+MEDFILT）实际执行 → 改为 "l0+enhanced"
+          - enhanced=True 但增强级因 scipy 缺失降级跳过 → 保持 "l0"
+          - normalize=False（preprocess="none"）→ "none"
+          - 降噪/标点失败不影响此字段（降噪降级在 AP 内部静默跳过）
+
+        空文本契约（AC-2.9.1）：识别文本为空（纯噪声/静音段）时**原样返回空字符串 ""**，
+        不产出噪声转写的垃圾字符——由主循环广播空 final_text 收尾（现行 _finalize_listening 行为保留）。
+        """
+
+    # 串行锁保护的文件转写（兼容旧接口，内部调用 transcribe）
+    def transcribe_bytes(
+        self, raw: bytes, preprocess: str = "auto",
+        source: str = "web", keep: bool = False,
+        original_name: str = "unknown", model: str = "auto",
+    ) -> dict:
+        """文件转写：解码 → ROUTER决策 → transcribe() → 标点
+
+        preprocess 参数（对外契约，取值 auto/none）：
+          - "auto"（默认）：transcribe(normalize=True)
+          - "none"：transcribe(normalize=False)，跳过标准化（调用方保证 16kHz 单声道）
+
+        model 参数（对外契约，取值 auto/standard/enhanced）：
+          - 由内部持有或传入的 AudioRouter 决策 enhanced（BPF+MEDFILT 是否启用）
+          - ROUTER 不可用时回退直判：enhanced = (model == "enhanced")
+          - 决策结果回填响应 model_applied（standard/enhanced）
+
+        返回: 与 transcribe() 相同（text/duration/segments/preprocess_applied），
+              另加 model_applied（回显实际生效链路 standard/enhanced，见需求 §3.1）
+        """```
+
+> **与当前代码的关系**：当前 `asr/engine.py`（ASREngine）使用的是 Zipformer 流式引擎，且没有封装降噪，文件降噪使用 noisereduce 库。AudioProcessor 是目标架构，将 Zipformer 替换为 Paraformer，将 noisereduce 替换为统一 OfflineSpeechDenoiser（GTCRN），并将 L0 标准化并入内部，实时和文件共用同一套代码。
+
+#### 3.6.4 Paraformer 非流式识别的确切调用方式（实现必读）
+
+> 当前 `asr/engine.py` 用的是**流式 API**（`OnlineRecognizer` + `create_stream`/`accept_waveform`/`decode_stream`）——**Paraformer 是 Offline 模型，必须改用非流式 API，不能照搬流式代码**。
+
+```python
+import sherpa_onnx
+
+# 1. 构造 OfflineRecognizer（sherpa-onnx 非流式识别器）
+recognizer = sherpa_onnx.OfflineRecognizer.from_paraformer(
+    paraformer=sherpa_onnx.OfflineParaformerModelConfig(
+        model=model_dir,          # models/paraformer-zh/
+        # 注意：Paraformer 模型目录内通常为 model.onnx（fp32）或 model.int8.onnx，
+        # 路径可直接指向目录或具体 .onnx 文件
+    ),
+    tokens=str(model_dir / "tokens.txt"),
+    num_threads=1,
+    sample_rate=16000,
+    feature_dim=80,
+    decoding_method="greedy_search",   # Paraformer 默认贪心搜索，无需热词
+    provider="cpu",
+)
+
+# 2. 创建 stream 并喂整段音频（一次喂入，非逐帧）
+stream = recognizer.create_stream()
+stream.accept_waveform(sample_rate=16000, waveform=pcm_float32)  # float32 [-1,1]
+
+# 3. 一次解码取结果（非流式：无需 is_ready/decode_stream 循环）
+recognizer.decode_stream(stream)
+result = recognizer.get_result(stream)  # str 或 result.text（按版本）
+```
+
+**与当前流式代码的关键差异：**
+
+| 对比项 | 当前（流式 OnlineRecognizer） | 目标（非流式 OfflineRecognizer） |
+|:-------|:-----------------------------|:---------------------------------|
+| 构造 | `from_transducer` | `from_paraformer` |
+| 喂数据 | 分块 `accept_waveform` + `is_ready`/`decode_stream` 循环 | **整段一次 `accept_waveform`，再 `decode_stream` 一次** |
+| 取结果 | `get_result`（可能为空，需多轮） | `decode_stream` 后 `get_result` 一次取终稿 |
+| 热词 | `hotwords_file`/`modified_beam_search` | 不需要（Paraformer 不支持热词） |
+| 端点检测 | `enable_endpoint_detection` | 不需要（非流式无端点概念） |
+
+> 若实现时发现 `from_paraformer` 的精确参数名与本地 sherpa-onnx 版本不一致，以 `pip show sherpa-onnx` 版本对应的 [官方 offline 示例](https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/offline-decode-files.py) 为准。
+
+#### 3.6.5 文件保存策略（默认即弃 + keep 显式落盘）【已实现】
+
+> **代码位置**：当前实现位于 `asr/engine.py`（`save_upload` / `init_uploads_cleanup` / `UPLOADS_DIR` 常量）；目标架构提取到 `asr/uploads.py`（`asr/engine.py` 待删除，见 §7 进度）。
 
 - 落盘函数 `save_upload(raw: bytes, source: str, original_name: str) → Optional[path]`：写入 `uploads/<yyyy-mm-dd>/<source>_<timestamp>_<原文件名>`（`<yyyy-mm-dd>` 取当前日期；`source` 为请求中的 `web`/`service`）。保存的是**转写前的原始 `raw`**，保证可复跑。
 - `keep=false`（默认）不写盘，临时文件转写结束即清理；`keep=true` 仅影响"是否保存原始文件"，不改变 ASR 与预处理行为。
@@ -209,56 +716,342 @@ created: 2026-07-12
 - 保存失败（磁盘满 / 无权限 / 目录不可写）仅打 `warning` 并记日志，**不阻塞**转写结果返回；返回体照常含 `text` 等字段。
 - 隐私约束：文件落在本地 `uploads/`，仅 `127.0.0.1` 可达，不外传。
 
-### 3.7 音频预处理层（asr/preprocess.py）【已实现】
+#### 3.6.6 AC-2.9.1 降噪效果评测方法（CER 对比）
 
-仅作用于**文件转写**（REQ-2.3），**不进入实时转写**（REQ-2.2）路径——实时路径维持低延迟、低占用的定位（见需求 §2.3 约束说明）。处理顺序固定为：`解码 → L0 归一 → [L1 噪声自适应] → 分块送 ASR`。
+> 需求 AC-2.9.1 要求"约 85dB 稳态噪声下，降噪后实时转写 CER 较未降噪下降 ≥30%"，并指明评测方法见本文档。本小节定义可执行评测流程（P0 AudioProcessor 完成后在 `tests/` 实现，模型缺失时 skip）。
 
-新增 `asr/preprocess.py`，对外暴露：
+**测试集：**
+- 干净语音：`models/paraformer-zh/test_wavs/`（sherpa-onnx 官方模型包自带中文测试音频）；
+- 含噪样本：每段干净语音叠加 85dB 稳态噪声（白噪声 / 粉噪声各一版）；
+- 参考文本：干净语音经 Paraformer（无噪声）的识别结果为准。
 
-- `preprocess(pcm: np.ndarray, sr: int, level: str) → tuple[np.ndarray, str]`：按 `level` 执行分级预处理，返回 `(处理后_pcm, 实际生效级别字符串)`（`none`/`l0`/`l0+l1`）。实际生效级别用于回填响应 `preprocess_applied`。
+**对比路径**（同一含噪样本，两条链）：
+- 无降噪链：标准化 → Paraformer 识别；
+- 有降噪链：标准化 → OfflineSpeechDenoiser(GTCRN) → Paraformer 识别；
+- **注意**：`AudioProcessor.transcribe()` 无"跳过降噪"开关（降噪是固定步骤），评测脚本直接复用内部子步骤（标准化 + 可选 denoiser 调用），不经过 transcribe 接口。
 
-**分级实现：**
+**指标**：CER =（插入 + 删除 + 替换）/ 参考字符数（可用 `jiwer` 库，可选依赖）。
 
-- **L0 基础归一（默认开启，几乎无副作用，不依赖噪声判定）**：
-  - 多声道 → 下混单声道（或取能量更强声道）；
-  - 重采样到模型要求的 **16kHz**（miniaudio / soundfile 完成）；
-  - 音量归一（peak / RMS 归一化，防止过响削波或过小）；
-  - 首尾长静音裁剪（阈值判定，省 ASR 算力）。
-  - L0 始终执行（`level` 为 `none` 时除外）。
+**判定**：`CER_有降噪 ≤ 0.7 × CER_无降噪`（相对下降 ≥30%）即通过 AC-2.9.1。
 
-- **L1 轻量降噪（噪声自适应开启）**：
-  - 针对稳态噪声（底噪、电路哼声、电台 BGM 底噪），采用谱减法 / RNNoise / WebRTC NS 等轻量算法之一。
-  - **算法选型暂不固定**：保持「优先复用现有依赖、自适应选择」策略——实现时按可用依赖（miniaudio / soundfile / 可选 `noisereduce` 或 `webrtc` 小库）择优启用，不引入额外训练 / 大模型。
-  - **自适应触发**：先对音频做能量 / 频谱特征分析（如噪声占比、信噪比估计），仅当判定"噪声占比高"才启用 L1；干净输入直接跳过，避免过度降噪削掉语音辅音反而更差。`level='l0l1'` 时强制开启，跳过自适应判定。
-  - 依赖缺失时跳过 L1，不阻塞主流程。
+### 3.7 增强级预处理实现（asr/preprocess.py）【已实现 + REQ-2.8 扩展】
 
-- **L2（保留位，默认关闭）**：去混响 / 带宽修复，仅极端场景手动开启；本版不实现，预留扩展接口。
+> **在目标架构中的定位**：BPF + MEDFILT 是 AudioProcessor 的 `transcribe(enhanced=True)` 内部的可选子步骤（见 §3.6 处理顺序第 ③ 步），**由 AudioProcessor 内部调用** `enhanced_preprocess()`，**不是** ROUTER 分派的外部独立处理链。`asr/preprocess.py` 仅提供该子函数的实现。
+>
+> **关键约束：BPF+MEDFILT 接收的音频必须是 AudioProcessor 已完成标准化的 16kHz 单声道 PCM。** 若在标准化之前执行，滤波器参数（截止频率、中值滤波窗口）会与原始采样率错位而失效（详见下方「参数与采样率耦合」说明）。
 
-**降级与容错**：预处理任一级失败或依赖不可用时**降级为跳过该级、直接送 ASR**，仅打 `warning` 日志，不中断主流程；仅当解码本身失败才返回 `400`（见 §3.5 / 需求 §3.1）。
+仅作用于**文件转写增强链路**（REQ-2.7/2.8），**不进入实时转写**（REQ-2.2）路径，也**不作用于标准链路**。
 
-**依赖清单（可选，按需安装）**：`noisereduce`、`webrtc`（轻量降噪小库）；基础依赖 `miniaudio` / `soundfile` 已在主技术栈内。
+**增强级子步骤（在 AudioProcessor 内部执行，位于标准化与降噪之后）：**
+
+```mermaid
+flowchart LR
+    subgraph ENHANCED_LAYER[增强级 仅enhanced=True<br/>输入：已标准化且已降噪的 16kHz 单声道 PCM]
+        BPF[带通滤波 scipy FIR 300Hz-3.4kHz<br/>按16kHz采样率设计]
+        MEDFILT[脉冲噪声抑制 scipy中值滤波 窗口3-5<br/>按16kHz采样率确定窗口]
+        BPF --> MEDFILT
+    end
+
+    style ENHANCED_LAYER fill:#b7d9e4,stroke:#2563eb,color:#000000
+    style BPF fill:#b7d9e4,stroke:#2563eb,color:#000000
+    style MEDFILT fill:#b7d9e4,stroke:#2563eb,color:#000000
+```
+
+> **在 AudioProcessor 流水线中的位置**：`标准化 → GTCRN 降噪 → [本增强级] → Paraformer ASR → 标点恢复`（完整顺序见 §3.6.3 接口 docstring，此处不重复）。
+
+> **为什么 BPF+MEDFILT 必须在标准化之后**：
+> 1. **BPF 参数与采样率耦合**：`scipy.signal.firwin` 按归一化频率设计滤波器，必须显式传入采样率。按 16kHz 设计的 300Hz-3.4kHz 系数若直接用于 44.1kHz 音频，实际截止频率会偏移为约 826Hz-9371Hz，带通完全错位。
+> 2. **MEDFILT 窗口与采样率耦合**：`medfilt` 窗口是样本数（3-5），16kHz 下窗口 5≈0.31ms；若输入是 44.1kHz，同一窗口对应的时间跨度缩短约 2.76 倍，脉冲抑制尺度失效。
+> 3. **多声道问题**：若在多声道上先滤波再下混，双通道相位差会引入伪影；必须在下混为单声道之后滤波。
+>
+> 因此 `enhanced_preprocess()` 的输入必须是 AudioProcessor 标准化步骤产出的 16kHz 单声道 PCM，顺序固定在降噪之后（与需求文档 REQ-2.7 契约一致）。
+
+**对外暴露（供 AudioProcessor 内部调用）：**
+
+- `enhanced_preprocess(pcm: np.ndarray, sr: int) -> np.ndarray`：对**已标准化**的 PCM 执行增强级处理（BPF → MEDFILT），**只返回处理后的 PCM**（不返回标识字符串——`preprocess_applied` 由 `AudioProcessor.transcribe()` 统一回填，见 §3.6.3）。**调用方必须保证输入为 16kHz 单声道**（由 AudioProcessor 标准化步骤保证）；若 `sr != 16000` 或 `pcm.ndim > 1`，应拒绝处理并打 `warning`（防参数错位）。
+
+**实现细节（REQ-2.8）：**
+
+- **带通滤波**：`scipy.signal.firwin` 设计 300Hz–3.4kHz FIR 带通滤波器，匹配广播窄带语音主能量带（FM / 中波 AM 解调后音频均适用），抑制带外噪声。
+- **脉冲噪声抑制**：`scipy.signal.medfilt` 中值滤波（窗口 3-5），压制信号劣化导致的脉冲噪声（FM 弱信号爆音、中波 AM 天电干扰噼啪声）。
+- **自适应启用**：`auto` 模式先做 SNR 分析（算法见 §3.8.3 第 2 点，`estimate_snr_db`），低于阈值（如 < 15dB）才启用；干净音频跳过。
+
+**降级策略：**
+
+| 降级触发 | 行为 | `preprocess_applied` 回填 |
+|:---------|:-----|:---------------------------|
+| scipy 不可用（BPF/MEDFILT 依赖缺失） | 增强级跳过，继续降噪→ASR | `"l0"`（而非 `"l0+enhanced"`） |
+| 增强级执行异常 | 跳过该级，不中断主流程 | `"l0"` |
+| GTCRN 降噪模型缺失 | 由 AudioProcessor 内部处理，不在增强级 | 不影响 |
+| 解码本身失败 | 返回 400（见 §3.5） | — |
+
+### 3.8 预处理策略路由 AudioRouter（新增，asr/router.py）【规划中，REQ-2.7/2.9】
+
+> **设计目标**：统一的路由器，接收所有输入源，识别来源和参数，分派到对应的预处理链路，最终汇聚到 AudioProcessor。
+
+#### 3.8.1 职责
+
+```python
+class AudioRouter:
+    """预处理策略路由器
+
+    输入：音频帧或文件PCM + 来源标识(mic/file) + 参数(model, preprocess等)
+    输出：预处理策略选择结果（选择哪条预处理链）
+    """
+
+    def __init__(self, default_model: str = "auto",
+                 snr_threshold: float = 15.0,
+                 snr_analysis_enabled: bool = True):
+        """初始化路由
+
+        参数:
+            default_model: 默认链路选择（auto/standard/enhanced），
+                对应配置 sherpa.audio_router.default_model；
+                model 参数未显式传入时使用
+            snr_threshold: SNR 阈值（dB），低于此值 auto 模式选增强链路
+            snr_analysis_enabled: 是否启用 SNR 自动分析
+        """
+
+    def route(self, source: str, model: str = "auto",
+              pcm: Optional[np.ndarray] = None) -> RoutingResult:
+        """根据来源和参数，选择预处理策略
+
+        参数:
+            source: "mic"（麦克风实时帧）/"file"（文件转写PCM）
+            model: "auto"（自动选择）/ "standard"（标准链路）/ "enhanced"（增强链路）
+            pcm: 音频数据（仅 auto 模式做 SNR 分析时需要）
+
+        返回:
+            RoutingResult {chain, enhanced, model_applied}
+        """
+```
+
+**`RoutingResult` 字段：**
+
+| 字段 | 类型 | 含义 |
+|:-----|:-----|:-----|
+| `chain` | str | `"realtime"` / `"standard"` / `"enhanced"`（走哪条链） |
+| `enhanced` | bool | 是否启用增强级（BPF+MEDFILT） |
+| `model_applied` | str | `"standard"` / `"enhanced"`（响应回显用；**仅文件路径参与响应**，mic 路径不涉及 `model` 参数、响应不回显此字段） |
+
+#### 3.8.2 路由逻辑
+
+| 输入来源 | model 参数 | 选择链路 | 说明 |
+|:---------|:-----------|:---------|:-----|
+| mic | 忽略 | 实时链（非增强） | 麦克风音频始终走：语音活动检测 → 整段缓冲 → 统一识别。检测跑在固定数值归一后的帧上，人声结束后整段送统一识别（标准化+降噪+识别） |
+| file | standard | 标准链路 | AudioProcessor（标准化+降噪+识别，不启用 BPF+MEDFILT） |
+| file | enhanced | 增强链路 | AudioProcessor（标准化+降噪+识别 + BPF→MEDFILT） |
+| file | auto | SNR 分析后选择 | 低噪声走标准，高噪声走增强 |
+
+> **`preprocess` 与 `model` 互斥约束（实现必读）**：增强级要求输入为**标准化后的 16kHz 单声道 PCM**（§3.7 参数采样率耦合），而 `preprocess="none"` 跳过标准化——因此 **`preprocess="none"` 与 `model="enhanced"` 互斥**：同时出现时强制 `enhanced=false`（按 standard 处理），或在 API 层直接 422。默认 `preprocess="auto"`（=强制标准化）时两者兼容。
+
+#### 3.8.3 设计要点
+
+1. **来源识别**：ROUTER 不自己做来源识别，由调用方（main.py / web/server.py）传入 `source` 参数。main.py 传入 `source="mic"`，`POST /api/transcribe` 传入 `source="file"`。
+2. **SNR 分析（`auto` 模式专用，实现必读）**：
+   - **输入**：`route(source="file", model="auto", pcm=decoded_pcm)` 传入的**解码后原始 PCM**（未标准化）。SNR 分析在标准化之前做，因为此时才能反映文件真实噪声水平；标准化（音量归一）会改变电平，使 SNR 失真。
+   - **算法（新增 `estimate_snr_db(pcm, sr) -> float`，放在 `asr/preprocess.py`）**：对 PCM 做能量分析估算信噪比（dB）：
+     1. 将 PCM 归一化到 float32 [-1,1]（int16 除以 32768）；
+     2. 取前 0.5s 作为噪声基底参考（假设开头为纯噪声段），计算其 RMS 作为噪声电平 `noise_rms`；若无语音段可参考，回退到整段低分位；
+     3. 计算整段 RMS 作为信号+噪声电平 `total_rms`；
+     4. 估算信号 RMS：`signal_rms ≈ sqrt(max(total_rms² - noise_rms², 1e-9))`（能量相减）；
+     5. `snr_db = 20 * log10(signal_rms / noise_rms)`。
+   - **判定**：`snr_db < snr_threshold`（默认 15dB，配置见 §5 `audio_router.snr_threshold`）→ 增强链路；否则标准链路。
+   - **注意**：现有 `_estimate_noise_ratio`（噪声帧占比 0~1）**语义不同**，不可直接当 SNR 用；可复用其噪声帧判定思路，但必须按上述算法输出 dB 值。
+3. **降级**：model 参数非法时回退 `default_model`（默认 auto）；SNR 分析失败（pcm 为空/异常）时回退标准链路。`default_model` 由 `sherpa.audio_router.default_model` 配置注入。
+   - **决策闭环（实现必读）**：`model="auto"` 且 `snr_analysis_enabled=false` 时**不执行 SNR 分析，直接回退标准链路**（`chain="standard"`、`enhanced=false`）；`model` 非法回退 `default_model`——当 `default_model="auto"` 时等价于走 auto 决策（若此时 `snr_analysis_enabled=false` 则同上回退标准链路），**不会死循环**。
+4. **不处理音频**：ROUTER 只做决策，不处理音频本身。音频处理（标准化/降噪/识别）由 AudioProcessor 完成，增强级（BPF+MEDFILT）由 `AudioProcessor.transcribe(enhanced=...)` 内部调用。
+
+#### 3.8.4 文件上传中 ROUTER 的接线
+
+`POST /api/transcribe` 的请求处理流程更新为：
+
+```
+接收文件 → 格式校验(415) → 大小校验(413) → 读取 → 
+  AudioProcessor.transcribe_bytes(raw, preprocess, source, keep,
+                                  original_name, model=model)
+    ├─ 内部：解码 → ROUTER.route(source="file", model=model, pcm=decoded_pcm)
+    │        → 得 enhanced / model_applied
+    ├─ 内部：transcribe(pcm, sr, enhanced, normalize=(preprocess != "none"))
+    └─ 返回 {text, duration, segments, preprocess_applied, model_applied}
+```
+
+> **ROUTER 接入点在 `transcribe_bytes` 内部**（AudioProcessor 持有 AudioRouter 引用，由 main.py 注入），而非在 web/server.py 路由层。web 层只负责 `model` 参数校验（422）与透传。
+
+#### 3.8.5 实时路径中 ROUTER 的接线
+
+主循环中（唤醒命中后）：
+
+```
+[决策]  ROUTER.route(source="mic") → 返回实时链（无增强级）
+[数据]  每帧：vad.is_speech(归一帧) → is_voice → 缓冲原始帧 → 等待VAD判停
+[数据]  VAD判停 → AudioProcessor.transcribe(buffered_pcm, enhanced=False) → 广播final_text
+```
+
+> **关键设计**：VAD 直接处理固定数值归一（int16→float32）后的音频帧（SileroVAD 自身噪声鲁棒，不需要先降噪；不做自适应音量归一），人声结束后的整段缓冲音频一次性送入 AudioProcessor 做标准化 + OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复。这意味着不需要 OnlineSpeechDenoiser 逐帧降噪，实时和文件路径统一使用同一个 AudioProcessor 实例、同一套代码。
 
 ---
 
-## 4. 主流程（main.py）【已实现（部分）】
+## 4. 主流程（main.py）【已实现 + REQ-2.9 改造】
 
-- `WakeFlowListener`：加载配置 → 初始化日志 → 启动 Web 后台 → `_init_modules()`（检测器 + IPC + 音频捕获）→ 主循环。
-- 主循环：从队列取帧 → `_maybe_reload_hotwords()`（空闲时热词热更新，不打断聆听）→ 若 `listening` 则喂 ASR `feed_stream` 并广播 `realtime_text`、检查静音回落 → `detector.process(frame)` → 命中且 `idle` 则 `_on_wakeword_detected()`（广播、取缓冲、建 `_asr_stream`、记录历史、重置）。
-- 处理期间仍持续喂帧给检测器，仅不响应命中，避免漏检（冷却期防重触发）。
-- **已落地两状态机（方案 A，§2.2）**：唤醒后进入 `listening`（`_set_listen_state` 广播 `state_changed`、建设 `_asr_stream`），主循环持续喂帧做实时转写；回落统一走 `_fallback_to_idle()`（静音 ≥ 2s 且展示 ≥ 0.8s，或聆听绝对超时 ≥ 30s——高底噪环境兜底），回落时 `_finalize_listening()` 广播 `final_text`、重置状态并 `detector.reset()` 清除 KWS 残留（FIX-03/04）。冷却期（3s）在 `listening` 期间暂停计时。
+### 初始化流程（目标架构）
+
+```mermaid
+flowchart LR
+    START[启动] --> LOAD[加载 config.yaml]
+    LOAD --> LOG[初始化日志]
+    LOG --> AP_INIT[初始化 AudioProcessor<br/>OfflineSpeechDenoiser+Paraformer+标点]
+    AP_INIT --> ROUTER_INIT[初始化 AudioRouter]
+    ROUTER_INIT --> CLEANUP[启动 uploads 清理任务]
+    CLEANUP --> VAD_INIT[初始化 VAD模型 VadModel(SileroVAD)]
+    VAD_INIT --> KWS_INIT[初始化 WakeWordDetector]
+    KWS_INIT --> WEB[启动 Web管理后台 FastAPI + uvicorn 后台线程<br/>注入已就绪的 audio_processor]
+    WEB --> IPC_INIT[启动 IPCServer 19530]
+    IPC_INIT --> CAP_INIT[启动 AudioCapture 麦克风捕获]
+    CAP_INIT --> LOOP[进入主循环]
+
+    style AP_INIT fill:#f9d4a0,stroke:#e67e22,color:#000000,stroke-width:2px
+    style ROUTER_INIT fill:#d4c5f0,stroke:#7c3aed,color:#000000
+    style VAD_INIT fill:#b7e4c7,stroke:#16a34a,color:#000000
+```
+
+> **初始化要点**：不再初始化 OnlineSpeechDenoiser（实时与文件统一由 AudioProcessor 内部 OfflineSpeechDenoiser 降噪）。AudioProcessor、AudioRouter、VAD 均为可选初始化——任一失败降级，主链路（唤醒检测）不中断。**顺序约束**：AudioProcessor 必须先于 WebServer 初始化——WebServer 构造时注入 `audio_processor`（无回填机制，照现行 `asr` 注入模式）；IPCServer 后启动，由 `set_ipc` 回填（见 §3.5）。
+
+### 主循环（每帧 80ms 执行一次，目标架构）
+
+```mermaid
+flowchart TB
+    START_LOOP[取音频帧 queue.get timeout=0.5s]
+
+    subgraph ROUTER_STEP[路由决策<br/>仅在唤醒命中时执行 / 非每帧]
+        ROUTER_CALL[audio_router.route source=mic]
+        ROUTER_RESULT[返回实时预处理链]
+        ROUTER_CALL --> ROUTER_RESULT
+    end
+
+    subgraph QUEUE_EMPTY_STEP[队列空兜底]
+        QEMPTY_CHECK{queue.get 超时无帧}
+        FALLBACK_CHECK[_check_listening_fallback 检查回落]
+        QEMPTY_CHECK --> FALLBACK_CHECK
+    end
+
+    subgraph STATE_CHECK_STEP[状态判断]
+        STATE_CHECK{_listen_state}
+        KWS_CHECK[detector.process 逐帧检测]
+        KWS_HIT{命中唤醒词且状态idle}
+    end
+
+    subgraph VAD_STEP[VAD检测+缓冲 仅listening<br/>VAD处理固定数值归一后的帧]
+        VAD_DETECT[VAD 逐帧检测语音活动]
+        BUF_AUDIO[缓冲原始音频帧 int16<br/>VAD 用归一化帧但不入缓冲]
+        SILENCE_CHECK{VAD连续静音≥2s 且 最短展示≥0.8s}
+        VAD_DETECT --> BUF_AUDIO --> SILENCE_CHECK
+    end
+
+    subgraph FINALIZE_STEP[说话结束处理<br/>异步：转写提交后台线程，主循环不阻塞]
+        FINALIZE[_finalize_listening<br/>提交整段PCM到后台转写线程]
+        AP_REC[后台线程执行<br/>AudioProcessor.transcribe 标准化+降噪+Paraformer+标点]
+        BROADCAST[后台线程回调<br/>IPC广播 final_text + 回落idle]
+        RESET[重置状态 detector.reset + reset_cooldown + 清空缓冲]
+        FINALIZE -. 异步提交 .-> AP_REC
+        AP_REC --> BROADCAST --> RESET
+    end
+
+    subgraph WAKE_STEP[唤醒处理]
+        WAKE_PROC[_on_wakeword_detected]
+        IPC_WAKE[IPC广播 wakeword_detected]
+        STATE_CHANGE[进入listening _set_listen_state]
+        BUF_GET[取前3秒缓冲音频<br/>预喂进整段缓冲]
+        HIST_RECORD[记录唤醒历史]
+    end
+
+    subgraph HOUSEKEEP[心跳+维护]
+        HEARTBEAT[每1000帧打印心跳 检查丢帧/热词更新]
+        LOOP_END[继续下一帧]
+    end
+
+    START_LOOP --> QEMPTY_CHECK
+    QEMPTY_CHECK -- 无帧 --> FALLBACK_CHECK
+    FALLBACK_CHECK --> LOOP_END
+    QEMPTY_CHECK -- 取到帧 --> STATE_CHECK_STEP
+
+    STATE_CHECK --> VAD_STEP
+    SILENCE_CHECK -- 满足判停 --> FINALIZE_STEP
+    SILENCE_CHECK -- 未判停 --> STATE_CHECK_STEP
+
+    FINALIZE_STEP -. 后台完成回调 .-> STATE_CHECK_STEP
+
+    STATE_CHECK --> KWS_CHECK
+    KWS_CHECK --> KWS_HIT
+    KWS_HIT --> HOUSEKEEP
+    KWS_HIT --> ROUTER_STEP
+    ROUTER_RESULT --> WAKE_STEP
+
+    WAKE_PROC --> IPC_WAKE --> STATE_CHANGE --> BUF_GET --> HIST_RECORD --> HOUSEKEEP
+    BUF_GET -. 预喂3s .-> BUF_AUDIO
+    HEARTBEAT --> LOOP_END
+
+    style ROUTER_CALL fill:#d4c5f0,stroke:#7c3aed,color:#000000
+    style ROUTER_RESULT fill:#d4c5f0,stroke:#7c3aed,color:#000000
+    style QEMPTY_CHECK fill:#d9d9d9,stroke:#888,color:#000000
+    style FALLBACK_CHECK fill:#d9d9d9,stroke:#888,color:#000000
+    style VAD_DETECT fill:#b7e4c7,stroke:#16a34a,color:#000000
+    style AP_REC fill:#f9d4a0,stroke:#e67e22,color:#000000,stroke-width:2px
+    style FINALIZE fill:#b7e4c7,stroke:#16a34a,color:#000000
+    style WAKE_PROC fill:#d9d9d9,stroke:#888,color:#000000
+```
+
+### 主循环步骤说明（图中节点 → 实现方法）
+
+| 图中节点 | 实现方法 | 说明 |
+|:---------|:---------|:-----|
+| 路由决策 | `ROUTER.route(source="mic")` | 返回实时链（无增强级）；**仅在唤醒命中时执行一次**，非每帧 |
+| 队列空兜底 | `_check_listening_fallback()` | 队列无帧时也检查聆听超时回落 |
+| 状态判断 + 唤醒检测 | `detector.process(frame)` | 命中且状态为 idle 才触发 `_on_wakeword_detected()` |
+| VAD 检测 + 缓冲 | `vad.is_speech(frame)` + 缓冲数组 | **仅 `listening` 执行**；VAD 处理固定数值归一后的帧，返回布尔（无 process 方法） |
+| 说话结束 | `_finalize_listening()` → 后台线程 | 整段缓冲取副本提交转写工作线程后**立即清空**；转写期间忽略再次判停；主循环不阻塞 |
+| 唤醒处理 | `_on_wakeword_detected()` | 广播、取环形缓冲预喂整段缓冲、清空环形缓冲、记录历史 |
+| 心跳维护 | 每 1000 帧心跳 | 检查丢帧、热词更新 |
+
+### 关键设计说明
+
+- **转写异步化**：VAD 判停后提交后台线程执行 `AudioProcessor.transcribe()`，主循环立即继续（KWS 不中断）。文件转写持锁时，实时识别推迟到文件转写完成（见 §8 已知限制）。
+- **聆听状态机**：状态定义、转移规则、冷却期作用域、响应 gate 已在 §2.2 详述，此处不重复。
 
 ---
 
-## 5. 配置结构与修复后状态【已实现】
+## 5. 配置结构与修复后状态【已实现 + REQ-2.7/2.9 扩展】
 
-> 本节承接 2026-07-10 录音转文字配置精简方案，并反映 2026-08 缺陷修复（见 §7 修复记录）。
+> 本节承接 2026-07-10 录音转文字配置精简方案，并反映 2026-08 缺陷修复（见 §7 修复记录）及 REQ-2.7/2.9 新增配置。
 
-现行 `config.yaml` 为**全量模板**（`audio` / `buffer` / `sherpa.*` / `wake_word` / `ipc` / `logging` + 设置页 UI 字段），缺失字段由 `utils/config.py` 的 `DEFAULT_CONFIG` 自动补全。相比精简方案，修复后恢复/新增以下可配项：
+现行 `config.yaml` 为**全量模板**（`audio` / `buffer` / `sherpa.*` / `wake_word` / `ipc` / `logging` + 设置页 UI 字段 + enhanced 配置），缺失字段由 `utils/config.py` 的 `DEFAULT_CONFIG` 自动补全。相比精简方案，修复后恢复/新增以下可配项：
 
 - `wake_word.threshold`（默认 0.25）：KWS 检测阈值。设置页 `sensitivity`（1-10）经 `web/server.py _sensitivity_to_threshold` 映射写入（1→0.50，10→0.10），保存时通过 `WakeWordDetector.set_threshold()` 热更新生效——不再固化常量。
 - `audio.device`（默认 null）：麦克风设备索引。设置页 `microphone`（设备名）保存时由服务端解析为索引写入；null 表示自动探测。
+- `audio.sample_rate`（默认 16000）：**AudioCapture 请求的采样率**（全链路 16kHz 假设的来源，见 §3.1「采样率契约」）。修改该值需同步检查 VAD（仅支持 8k/16k）、缓冲容量计算等下游假设，当前不建议改动。
 - `audio.autosave_default`（默认 false）：`/api/transcribe` 未显式传 `keep` 时的默认落盘行为（对应设置页 `autosave` 开关）。
 - `language` / `sensitivity` / `autosave` / `microphone`：设置页 UI 字段，透传存储；`language` 仍为预留参数（模型固定中文）。
+
+**新增配置项（REQ-2.7/2.9 + 设置页参数 + AudioRouter/AudioProcessor）：**
+```yaml
+sherpa:
+  asr:
+    model_dir: models/paraformer-zh                     # Paraformer 模型目录（AudioProcessor 使用）
+    denoiser_model: models/denoiser-gtcrn/model.onnx    # GTCRN 降噪模型（AudioProcessor 内部 OfflineSpeechDenoiser 使用）
+    vad_model: models/vad/silero_vad.onnx               # VAD 模型路径（新增，可选）
+    punctuation_model: models/punct-zh/model.onnx       # 标点恢复模型路径（可选，缺失降级）
+  audio_router:
+    default_model: auto                                  # AudioRouter 默认链路选择：auto/standard/enhanced
+    snr_threshold: 15                                    # SNR 阈值（dB），低于此值自动选择增强链路
+    snr_analysis_enabled: true                           # 是否启用 SNR 自动分析
+```
+
+> **配置键迁移（实现必读）**：现行 `sherpa.asr.streaming_model_dir`（Zipformer 流式引擎使用，main.py `_init_asr` 读取）随引擎替换**废弃**，替换为 `sherpa.asr.model_dir`——`config.yaml` 模板与 `utils/config.py` 的 `DEFAULT_CONFIG` 需同步迁移。
+>
+> **配置处置补充（2026-08 对齐）**：
+> - `sherpa.endpoint`（流式端点检测）随 Zipformer 引擎废弃——`asr/engine.py` 删除时同步移除 config.yaml 与 DEFAULT_CONFIG 中该段（Paraformer 非流式无端点概念，见 §3.6.4）；
+> - `sherpa.asr.realtime_denoise` 为孤儿键（无任何代码消费），已从 config.yaml 移除；
+> - `DEFAULT_CONFIG` 已与 config.yaml 对齐目标键（`model_dir`/`denoiser_model`/`vad_model`/`silence_fallback_seconds`/`max_listening_seconds`），main.py 读取键迁移见 §7 P0。
 
 **配置更新安全（FIX-01）**：`POST /api/config` 采用**白名单 deep-merge**（`utils/config.py merge_config_update`），绝不整体替换——历史版本整体替换曾导致 `buffer` 等运行时键丢失、唤醒链路 KeyError 静默失效。具体接线：
 - `sensitivity`（UI 1-10）→ `_sensitivity_to_threshold()` 映射为 `wake_word.threshold`（1→0.50，10→0.10，线性），保存后立即调用 `WakeWordDetector.set_threshold()` 热更新（重建 spotter）；
@@ -266,11 +1059,18 @@ created: 2026-07-12
 - `autosave`（布尔）→ `audio.autosave_default`，控制 `/api/transcribe` 未显式传 `keep` 时的默认落盘行为；
 - 白名单 `CONFIG_UPDATE_ALLOWED_KEYS` 拒绝未知键，防任意环境污染。
 
+**可配置项（Web 管理后台「设置」页面调整）：**
+
+| 配置项 | 默认值 | 范围 | 配置键 | 说明 |
+|:-------|:-------|:-----|:-------|:-----|
+| 聆听超时 | 15s | 5-60s | `wake_word.max_listening_seconds` | 说话超过此时间强制结束，防背景持续人声（电视/收音机/旁人）被 VAD 视为语音活动导致永不回落 |
+| 静音回落阈值 | 2.0s | 0.5-5.0s | `wake_word.silence_fallback_seconds` | VAD 判定静音多久算说话结束 |
+| KWS 冷却期 | 3s | 0-10s | `wake_word.cooldown_seconds` | 唤醒后忽略重复唤醒的时长 |
+| 唤醒前缓冲 | 3s | 1-10s | `buffer.pre_trigger_seconds` | 唤醒前保留多少音频送给 ASR |
+
 **监听状态相关常量（固定不配置化）**：
-- `SILENCE_FALLBACK_SECONDS = 2.0`（静音回落阈值，连续静音 ≥ 2s 回落 idle）；
-- `LISTENING_MIN_DISPLAY_SECONDS = 0.8`（聆听中最短展示 0.8s）；
-- `MAX_LISTENING_SECONDS = 30.0`（聆听绝对超时兜底，防高底噪环境状态机卡死）；
-- 人声判定为**自适应底噪基线**（缓冲帧 RMS 低分位 × 2.5，下限 160），不引入 VAD 模型。
+- `LISTENING_MIN_DISPLAY_SECONDS = 0.8`（聆听中最短展示 0.8s，防鬼影闪烁）；
+- VAD 模型驱动人声判定（替代原有自适应底噪基线）。
 
 ---
 
@@ -281,7 +1081,10 @@ created: 2026-07-12
 ```
 models/
 ├── kws-zipformer-zh-en/        # ~3M 参数，~5MB，KWS
-├── asr-zipformer-zh-int8/      # ~160MB，ASR（zipformer-large）
+├── paraformer-zh/              # ~50MB，ASR（Paraformer，AudioProcessor 内部使用）
+├── denoiser-gtcrn/             # ~1-5MB，降噪（GTCRN，AudioProcessor 内部 OfflineSpeechDenoiser 使用，实时和文件共用）
+├── vad/                        # ~2MB，VAD（SileroVAD 或 TenVAD，实时路径判停，处理固定数值归一后的帧）
+├── punct-zh/                   # ~280MB，标点恢复（CT-Transformer，AudioProcessor 内部使用）
 └── keywords.txt                # 用户自定义唤醒词
 ```
 
@@ -296,27 +1099,73 @@ models/
 
 ## 7. 实现进度对照
 
-| 模块 / 功能 | 设计条款 | 代码状态 | 说明 |
-|:------------|:---------|:---------|:-----|
-| `wakeword/detector.py`（sherpa-onnx KWS） | §3.3 | ✅ 已实现 | 用 pypinyin，fp32 优先 |
-| `audio/capture.py` | §3.1 | ✅ 已实现 | 80ms 帧、自动重连 |
-| `utils/ipc.py` | §3.4 | ✅ 已实现 | 19530 广播 wakeword_detected |
-| `web/server.py` 基础路由 | §3.5 | ✅ 已实现 | status/wakewords/toggle/ws/train |
-| `main.py` 两分支主循环 | §4 | ✅ 已实现 | 检测→取缓冲→重置 |
-| `asr/engine.py` + `asr/offline.py` | §3.6 | ✅ 已实现 | `transcribe_bytes(raw, preprocess, source, keep)` 落地 |
-| `asr/preprocess.py` 预处理层（L0/L1/L2） | §3.7 | ✅ 已实现 | 仅作用于文件转写；L1 噪声自适应 |
-| `uploads/` 落盘 + 30 天清理任务 | §3.6 | ✅ 已实现 | 默认即弃；启动扫描 + 每日定时（`init_uploads_cleanup`） |
-| `POST /api/transcribe` + 转写卡片 | §3.5 | ✅ 已实现 | 注入 asr；错误码对齐 400/413/415/422/503 |
-| `WS /ws/asr` 实时桥接 | §3.5、§3.1 | ✅ 已实现 | IPC `realtime_text`/`final_text`/`asr_result`/`wakeword_detected` → WS 事件 |
-| 实时转写两状态机（方案 A） | §2.2 | ✅ 已实现 | main.py 接入 ASR；`_asr_stream` + `_finalize_listening`；聆听中暂停冷却期 |
-| 监听状态指示 `listen_state` + `state_changed` | §2.2、§2.6 | ✅ 已实现 | status 含 listen_state；`_set_listen_state` 广播 state_changed |
-| 配置深化（threshold/device/autosave 可配，白名单 deep-merge） | §5 | ✅ 已修复 | 修复计划 FIX-01/05/11，见 docs/审查与修复/修复计划.md |
-| 热词热更新（增删唤醒词后联动 ASR 热词，不依赖重启） | §3.3 | ✅ 已修复 | FIX-06/09：双缓冲原子替换 recognizer，主循环空闲时执行 |
-| 状态机健壮性（自适应底噪基线 + 30s 绝对超时 + 回落 reset KWS） | §2.2 | ✅ 已修复 | FIX-03/04：`_fallback_to_idle()` 统一回落 |
-| 监听数据丢帧可观测 | §2.2 | ✅ 已修复 | FIX-08：`_dropped_frames` 计数，心跳/status 暴露 |
-| 幻影配置 UI 接线（sensitivity→阈值、microphone→设备、autosave→keep） | §5 | ✅ 已修复 | FIX-05：`set_threshold()` 热更新 + 设备名解析 |
-| 上传安全（流式计数 + 文件名消毒 + 日志脱敏） | §3.5 | ✅ 已修复 | FIX-10/22/23 |
-| 并发安全（IPC 锁 + 全局锁归实例 + stream→recognizer 快照） | §3.4 | ✅ 已修复 | FIX-07/17/06 |
+> 本表覆盖当前代码实现状态 + 目标架构（REQ-2.7/2.8/2.9）的规划实现。其他 AI 可根据此表了解哪些功能已实现、哪些需实现。
+
+### 已实现（✅）
+
+| 模块 / 功能 | 设计条款 | 文件 | 说明 |
+|:------------|:---------|:-----|:-----|
+| 唤醒词检测器（sherpa-onnx KWS） | §3.3 | `wakeword/detector.py` | 用 pypinyin，fp32 优先 |
+| 麦克风音频捕获 | §3.1 | `audio/capture.py` | 80ms 帧、自动重连 |
+| IPC 事件广播 | §3.4 | `utils/ipc.py` | 19530 广播；进程内订阅 |
+| Web 管理后台基础路由 | §3.5 | `web/server.py` | status/wakewords/toggle/ws/train |
+| 主循环两分支（检测→取缓冲→重置） | §4 | `main.py` | 含能量检测 VAD 和实时转写 |
+| 文件转写（Zipformer 流式引擎） | §3.6 | `asr/engine.py` + `asr/offline.py` | `transcribe_bytes()` 已落地 |
+| 预处理层（L0+L1 noisereduce，仅文件路径） | §3.7 | `asr/preprocess.py` | 当前实现：L0 基础归一 + noisereduce 降噪。目标架构：L0 并入 AudioProcessor 标准化，noisereduce 替换为 GTCRN，preprocess.py 仅保留 BPF+MEDFILT |
+| uploads/ 落盘 + 30 天清理任务 | §3.6 | `asr/engine.py` | 默认即弃；启动扫描 + 每日定时 |
+| POST /api/transcribe + 转写卡片 | §3.5 | `web/server.py` | 错误码对齐 400/413/415/422/503 |
+| WS /ws/asr 实时桥接 | §3.5 | `web/server.py` | IPC 事件桥接为 WS 事件 |
+| 实时转写两状态机（冷却期目标方案 B） | §2.2 | `main.py` | 现行：不 reset 冷却起点（长指令回落后防重复失效）。目标：回落时 reset_cooldown（作用域=回落后防重复）；聆听中防打断靠 idle gate |
+| 监听状态指示 listen_state + state_changed | §2.2、§2.6 | `main.py` | status 含 listen_state；广播 state_changed |
+| 配置深化（白名单 deep-merge） | §5 | `utils/config.py` | FIX-01/05/11 |
+| 状态机健壮性 | §2.2 | `main.py` | 自适应底噪基线 + 绝对超时 + 回落 reset KWS。**注意：当前代码超时为 30s（`MAX_LISTENING_SECONDS`），目标架构为 15s，改造时需修改** |
+| 上传安全 | §3.5 | `web/server.py` | 流式计数 + 文件名消毒 + 日志脱敏 |
+| 并发安全 | §3.4 | `utils/ipc.py`、`asr/engine.py` | IPC 锁 + 全局锁归实例 + stream→recognizer 快照 |
+
+### 待实现（🚧 目标架构）
+
+按优先级从高到低排列：
+
+| 优先级 | 功能 | 设计条款 | 对应文件 | 实现参考 |
+|:-------|:-----|:---------|:---------|:---------|
+| P0 | **AudioProcessor 统一封装** | §3.6 | 新建 `asr/processor.py` | 聚合 OfflineSpeechDenoiser(GTCRN) + Paraformer(OfflineRecognizer) + OfflinePunctuation，对外暴露 `transcribe(pcm, sr, enhanced, normalize)` 统一接口。替换当前 `asr/engine.py` 中的 Zipformer 流式引擎和 noisereduce 降噪；删除 `asr/offline.py` 中间层（web/server.py 直接注入 AudioProcessor）；转写执行放后台线程（主循环不阻塞）。**同步迁移**：main.py `_init_asr` 读取键 `streaming_model_dir` → `model_dir`（§5）；模型下载用 `download_models.py`（已更新，含 paraformer/gtcrn/vad） |
+| P0 | **AudioRouter 链路路由** | §3.8 | 新建 `asr/router.py` | 接收 source(mic/file) + model(auto/standard/enhanced) 参数，返回预处理策略选择。内部含 SNR 分析模块 |
+| P0 | **VAD 帧级语音活动检测（VAD 先跑，跑在固定数值归一后的帧上）** | §2.2、§2.6 | `main.py` 主循环 + 新建 `vad/` | 用 `sherpa_onnx.VadModel.create`（模型选 SileroVAD 或 TenVAD，1.13.4 无 SileroVad 类）替代 `_is_voice_frame()` 能量检测。VAD 直接处理固定数值归一（int16→float32）后的音频帧，不需要先降噪；`is_speech()` 返回布尔。VAD 判停后整段缓冲送 AudioProcessor 统一降噪+识别。模型文件 `models/vad/silero_vad.onnx` |
+| P1 | **增强链路预处理（BPF→MEDFILT）** | §3.7 | 修改 `asr/preprocess.py` | 当前 L0+L1(noisereduce) 重构：L0 标准化并入 AudioProcessor（§3.6），preprocess.py 仅保留 BPF+MEDFILT 增强级。BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt |
+| P1 | **model 参数路由 + model_applied 响应字段** | §3.5、§3.8 | 修改 `web/server.py` + `asr/processor.py` | POST /api/transcribe 新增 `model` 参数校验（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应中回填 `model_applied`（standard/enhanced） |
+| P1 | **4 项可配置参数（Web 设置页）** | §5 | 修改 `main.py` + `web/server.py` + 前端 | 聆听超时/静音回落/冷却期/缓冲时长，对应 `wake_word.max_listening_seconds` 等配置键。**含 main.py 常量迁移**：`SILENCE_FALLBACK_SECONDS`/`MAX_LISTENING_SECONDS` 由代码常量改为读配置（现行 30s → 目标 15s 随之生效），前端 `Settings.vue` 补 4 个滑块 |
+| P2 | **组件关系图更新** | §2.1 | 本文档 | 保留目标架构图 vs 当前实现图的双图对照，当前实现图已更新完成 |
+| P2 | **热词热更新移除** | §3.3 | `wakeword/detector.py` | Paraformer 不使用热词，相关代码可移除 |
+
+### 实现顺序建议
+
+```
+第 1 步：AudioProcessor（无降噪，仅 Paraformer 替换 Zipformer）
+  → 当前 asr/engine.py 的 ASREngine 改为使用 OfflineRecognizer.from_paraformer
+  → 文件路径：解码后调用 AudioProcessor.transcribe_bytes()（先行接入，验证替换）
+  → 实时路径接入见第 2 步（VAD 接入后整段缓冲调用 transcribe）
+
+第 2 步：VAD 帧级语音活动检测（接入主循环，VAD 先跑在固定数值归一后的帧上）
+  → 用 SileroVAD 替代能量检测，VAD 直接处理固定数值归一（int16→float32）后的音频帧
+  → 整段缓冲后送 AudioProcessor(统一降噪+识别)
+  → 无需 OnlineSpeechDenoiser 逐帧降噪
+
+第 3 步：AudioRouter（路由接入）
+  → 新建 asr/router.py
+  → main.py 主循环中 ROUTER.route(source="mic")
+  → POST /api/transcribe 中 ROUTER.route(source="file", model=model)
+
+第 4 步：增强链路预处理改造（BPF→MEDFILT）
+  → asr/preprocess.py 去掉 noisereduce 和 L0（L0 已并入 AudioProcessor 标准化）
+  → 仅保留 BPF+MEDFILT 增强级，由 AudioProcessor.transcribe(enhanced=True) 内部调用
+
+第 5 步：model 参数 + model_applied + 设置页配置项
+  → 修改 web/server.py 和前端
+
+第 6 步：测试资产对齐
+  → tests/conftest.py 补 paraformer/vad/denoiser 模型 fixture（skip 逻辑，参考现行 kws/asr fixture）
+  → 新增 AudioProcessor / VAD / AudioRouter 单元测试
+```
 
 ---
 
@@ -326,11 +1175,18 @@ models/
 | :------------------ | :------------------------------------------------------------- |
 | int8 模型 Windows 兼容性 | 已用 fp32 优先策略规避；如 fp32 不可用再回退                                   |
 | 唤醒词拼音覆盖             | 极生僻字/不常见拼音组合可能无法正确转换，需 `_PINYIN_TONE_OVERRIDES` 纠正             |
-| 音频格式                | 规划仅支持 MP3/WAV（miniaudio）；m4a/flac 需后续引入 ffmpeg                 |
-| 长音频转写影响唤醒           | 串行锁 + 分块喂数据 + 转写跑在 FastAPI 线程池（与主循环线程分离）规避                     |
-| 内存泄漏（长时间运行）         | 集成测试阶段验证内存曲线，重点检查 stream 创建/销毁                                 |
-| 单核 CPU 上限           | KWS ~5–10% + ASR ~10–20%，合计 ≤20%                               |
-| 预处理依赖缺失             | L1 降噪依赖（`noisereduce`/`webrtc`）未安装时自动跳过 L1，降级打 `warning`，不阻塞转写 |
+| 音频格式                | 目标架构仅支持 MP3/WAV（miniaudio）；m4a/flac 需后续引入 ffmpeg                 |
+| 长音频转写影响唤醒           | 转写执行放后台线程 + `_transcribe_lock` 串行：文件转写期间 KWS 不中断；但文件转写持锁时，实时识别的 `final_text` 会推迟到文件转写完成（需求 §2.9 的「≤2s 收尾」在系统繁忙时无法保证）       |
+| 内存泄漏（长时间运行）         | 集成测试阶段验证内存曲线，重点检查 AudioProcessor 内部创建/销毁                             |
+| 单核 CPU 上限           | AudioProcessor ~10-15% + 降噪 ~5% + VAD ~2%，合计 ≤30%          |
+| 麦克风 16kHz 打开失败     | 依赖 WASAPI 共享模式的采样率转换；极少数设备/独占模式下 PortAudio 抛 Invalid sample rate → 程序启动失败（硬退出，不静默降级）|
+| 麦克风声道变更风险         | Silero VAD 只接受单声道（输入形状 (batch,1,samples)）；AudioCapture 层保证单声道，若改 channels=2 且 VAD 前不下混，VAD 直接推理失败/行为异常（无下游兜底）|
+| 预处理链依赖缺失             | 增强链路（BPF+MEDFILT）依赖 scipy 缺失时降级回标准链路（AudioProcessor 标准化+降噪+识别），仅打 warning |
+| AudioProcessor 降噪依赖缺失 | GTCRN 模型缺失时 AudioProcessor 降噪跳过，仅做 ASR 识别，降级打 warning            |
+| 实时降噪/VAD 依赖缺失       | VAD 模型缺失时降级回能量检测，实时转写主流程不中断；AudioProcessor 降噪模型缺失时跳过降噪仅做识别 |
+| Paraformer 模型加载失败     | AudioProcessor 初始化失败时降级，文件转写返回 503，实时转写不中断 |
+| 聆听 >3s 后防打断依赖 idle gate | 冷却期 3s 过期后 KWS 恢复检测，防打断靠「仅 idle 响应」gate 单层；若重构移除该 gate 会打断聆听，且 KWS 多耗算力（方案 B 已消除冷却期在此的冗余） |
+| 现行方案 A 长指令防重复失效 | 现行代码冷却起点=唤醒命中时刻，长指令（聆听>3s）回落后防重复失效；目标方案 B（回落时 reset_cooldown）已修正 |
 | `uploads/` 磁盘增长     | 仅 `keep=true` 落盘，30 天清理任务（启动扫描 + 每日定时）控制上限；保存失败仅告警不阻塞          |
 
 ---
@@ -342,3 +1198,4 @@ models/
 - ASR 预训练模型：https://k2-fsa.github.io/sherpa/onnx/pretrained_models/index.html
 - miniaudio：https://github.com/irmen/pyminiaudio
 - sherpa-onnx 流式识别示例：https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/speech-recognition-from-microphone-with-endpoint-detection.py
+- sherpa-onnx 非流式识别示例（Paraformer，§3.6.4）：https://github.com/k2-fsa/sherpa-onnx/blob/master/python-api-examples/offline-decode-files.py

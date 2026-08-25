@@ -462,10 +462,9 @@ class WakeFlowListener:
                 # ── 唤醒词检测 ──
                 # 无论是否正在处理，都持续把音频喂给检测器
                 # 仅在 idle 状态才对命中结果做响应（方案 A：listening 期间冷却期暂停）
-                result = self._detector.process(frame)
-                if result is not None and self._listen_state == "idle":
-                    wake_word, confidence = result
-                    self._on_wakeword_detected(wake_word, confidence)
+                wake_word = self._detector.process(frame)
+                if wake_word is not None and self._listen_state == "idle":
+                    self._on_wakeword_detected(wake_word)
 
             except Exception as e:
                 # 可观测性：附加状态上下文；同一异常连续多次升级为 critical
@@ -550,7 +549,7 @@ class WakeFlowListener:
                 })
             logger.info("本次 listening 无转写文本")
 
-    def _on_wakeword_detected(self, wake_word: str, confidence: float | None):
+    def _on_wakeword_detected(self, wake_word: str):
         """唤醒词命中后的处理流程
 
         1. 进入 listening 状态 + IPC 广播 state_changed
@@ -559,11 +558,9 @@ class WakeFlowListener:
         4. 清理缓冲区和检测器状态
         5. 方案 A：listening 期间不调用 reset_cooldown（暂停冷却期）
         """
-        if confidence is None:
-            logger.info("=== 唤醒词命中: %s (按阈值触发, threshold=%.2f) ===",
-                        wake_word, self._detector.threshold)
-        else:
-            logger.info("=== 唤醒词命中: %s (置信度: %.3f) ===", wake_word, confidence)
+        # sherpa-onnx KWS 为阈值二值触发，无置信度，日志如实标注"按阈值触发"
+        logger.info("=== 唤醒词命中: %s (按阈值触发, threshold=%.2f) ===",
+                    wake_word, self._detector.threshold)
 
         # ── 进入 listening 状态 ──
         self._set_listen_state("listening", wake_word=wake_word)
@@ -581,7 +578,7 @@ class WakeFlowListener:
         # 记录唤醒历史
         record = {
             "wake_word": wake_word,
-            "confidence": confidence,
+            "confidence": None,  # sherpa-onnx KWS 无置信度，恒为 null（Web 契约保留该字段）
             "success": True,
             "timestamp": time.time(),
         }

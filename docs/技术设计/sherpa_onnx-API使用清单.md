@@ -135,13 +135,13 @@ stream.accept_waveform(16000, samples)      # 每 80ms 一帧，int16 → /32768
 while spotter.is_ready(stream):
     spotter.decode_stream(stream)
     result = spotter.get_result(stream)     # 必须在循环内反复取！命中即返回
-    if result: → 解析 keyword → spotter.reset_stream(stream) → 返回 (keyword, None)
+    if result: → 解析 keyword → spotter.reset_stream(stream) → 返回 keyword（未命中返回 None）
 ```
 
 关键注意点：
 
 - **KWS 结果是流式瞬时的**：命中后必须立即 `reset_stream` 清零；若整个解码循环结束后才取一次结果，命中早已清空 → 永远 0 命中；
-- **KWS 无置信度输出**：`KeywordResult` 只含 keyword/tokens/timestamps/start_time，**没有 score/prob 字段**——返回 `(keyword, None)`，上层按"阈值触发"如实展示；
+- **KWS 无置信度输出**：`KeywordResult` 只含 keyword/tokens/timestamps/start_time，**没有 score/prob 字段**——`process()` 直接返回唤醒词文本，上层按"阈值触发"如实展示；
 - **返回类型兼容**（1.13.4）：直接是显示名字符串（如"周望军"）；旧版可能是 JSON 字符串或对象，代码做了三方兼容。
 
 ### 2.3 热加载（`reload_keywords`，约 235 行）

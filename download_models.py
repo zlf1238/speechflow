@@ -3,8 +3,14 @@
 执行：
     python download_models.py
 
-自动下载并解压 KWS 和 ASR 模型，创建 keywords.txt。
-支持断点续传和进度显示。
+自动下载并解压目标架构所需全部模型（KWS / Paraformer / GTCRN 降噪 / Silero VAD），
+创建 keywords.txt。支持断点续传和进度显示。
+
+模型来源（均已用 range 请求验证可达，2026-08）：
+  - KWS:       kws-models tag, sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20
+  - Paraformer: asr-models tag, sherpa-onnx-paraformer-zh-int8-2025-10-07
+  - GTCRN:     speech-enhancement-models tag, gtcrn_simple.onnx
+  - SileroVAD: asr-models tag, silero_vad.onnx
 """
 
 import os
@@ -19,6 +25,7 @@ ROOT_DIR = Path(__file__).resolve().parent
 MODELS_DIR = ROOT_DIR / "models"
 MODELS_DIR.mkdir(exist_ok=True)
 
+# KWS 唤醒词模型（现行 + 目标架构共用）
 KWS_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/"
     "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2"
@@ -26,12 +33,27 @@ KWS_URL = (
 KWS_DIR_NAME = "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20"
 KWS_TARGET = "kws-zipformer-zh-en"
 
-ASR_URL = (
+# Paraformer 非流式 ASR（目标架构，AudioProcessor 使用；int8 约 50MB）
+PARA_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
-    "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2"
+    "sherpa-onnx-paraformer-zh-int8-2025-10-07.tar.bz2"
 )
-ASR_DIR_NAME = "sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30"
-ASR_TARGET = "asr-zipformer-zh-int8"
+PARA_DIR_NAME = "sherpa-onnx-paraformer-zh-int8-2025-10-07"
+PARA_TARGET = "paraformer-zh"
+
+# GTCRN 降噪（目标架构，OfflineSpeechDenoiser 使用；直接下载 .onnx 到 denoiser-gtcrn/model.onnx）
+DENOISER_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/"
+    "gtcrn_simple.onnx"
+)
+DENOISER_TARGET = MODELS_DIR / "denoiser-gtcrn" / "model.onnx"
+
+# Silero VAD（目标架构，VAD 判停使用；直接下载 .onnx 到 vad/silero_vad.onnx）
+VAD_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/"
+    "silero_vad.onnx"
+)
+VAD_TARGET = MODELS_DIR / "vad" / "silero_vad.onnx"
 
 DEFAULT_KEYWORDS = 'n ǐ h ǎo zh ù sh ǒu @你好助手\n'
 
@@ -65,6 +87,7 @@ def download_file(url: str, target_path: Path) -> bool:
         print(f"  ⏭ 已存在，跳过下载: {target_path.name}")
         return True
 
+    target_path.parent.mkdir(parents=True, exist_ok=True)
     temp_path = target_path.with_suffix(".tmp")
     try:
         print(f"  正在下载 {target_path.name} ...")
@@ -105,52 +128,52 @@ def extract_tar_bz2(archive_path: Path, extract_dir: Path, inner_dir: str, targe
         return False
 
 
+def download_and_extract(url: str, dir_name: str, target: str, label: str) -> bool:
+    """下载 .tar.bz2 并解压重命名；完成后删除压缩包"""
+    archive = MODELS_DIR / f"{dir_name}.tar.bz2"
+    if not download_file(url, archive):
+        return False
+    if not extract_tar_bz2(archive, MODELS_DIR, dir_name, target):
+        return False
+    if archive.exists():
+        archive.unlink()
+        print(f"  🧹 已删除临时文件: {archive.name}")
+    return True
+
+
 # ===== 主流程 =====
 def main():
     print("=" * 50)
-    print("  speechflow 模型下载工具")
+    print("  speechflow 模型下载工具（目标架构）")
     print("=" * 50)
     print()
 
-    # 1. 下载 KWS 模型
-    print("【1/3】KWS 唤醒词模型 (~31MB)")
-
-    kws_archive = MODELS_DIR / f"{KWS_DIR_NAME}.tar.bz2"
-    kws_ok = download_file(KWS_URL, kws_archive)
-    if not kws_ok:
+    # 1. KWS 唤醒词模型
+    print("【1/5】KWS 唤醒词模型 (~31MB)")
+    if not download_and_extract(KWS_URL, KWS_DIR_NAME, KWS_TARGET, "KWS"):
         sys.exit(1)
-
-    kws_extract_ok = extract_tar_bz2(kws_archive, MODELS_DIR, KWS_DIR_NAME, KWS_TARGET)
-    if not kws_extract_ok:
-        sys.exit(1)
-
-    # 下载完成后删除压缩包
-    if kws_archive.exists():
-        kws_archive.unlink()
-        print(f"  🧹 已删除临时文件: {kws_archive.name}")
-
     print()
 
-    # 2. 下载 ASR 模型
-    print("【2/3】ASR 语音识别模型 (~126MB)")
-
-    asr_archive = MODELS_DIR / f"{ASR_DIR_NAME}.tar.bz2"
-    asr_ok = download_file(ASR_URL, asr_archive)
-    if not asr_ok:
+    # 2. Paraformer ASR（目标架构，AudioProcessor 使用）
+    print("【2/5】Paraformer 非流式 ASR (~50MB)")
+    if not download_and_extract(PARA_URL, PARA_DIR_NAME, PARA_TARGET, "Paraformer"):
         sys.exit(1)
-
-    asr_extract_ok = extract_tar_bz2(asr_archive, MODELS_DIR, ASR_DIR_NAME, ASR_TARGET)
-    if not asr_extract_ok:
-        sys.exit(1)
-
-    if asr_archive.exists():
-        asr_archive.unlink()
-        print(f"  🧹 已删除临时文件: {asr_archive.name}")
-
     print()
 
-    # 3. 创建 keywords.txt
-    print("【3/3】创建默认唤醒词")
+    # 3. GTCRN 降噪（目标架构，OfflineSpeechDenoiser 使用）
+    print("【3/5】GTCRN 降噪模型 (~1-5MB)")
+    if not download_file(DENOISER_URL, DENOISER_TARGET):
+        sys.exit(1)
+    print()
+
+    # 4. Silero VAD（目标架构，VAD 判停使用）
+    print("【4/5】Silero VAD (~2MB)")
+    if not download_file(VAD_URL, VAD_TARGET):
+        sys.exit(1)
+    print()
+
+    # 5. 创建 keywords.txt
+    print("【5/5】创建默认唤醒词")
     keywords_file = MODELS_DIR / "keywords.txt"
     if keywords_file.exists():
         print(f"  ⏭ 已存在，跳过: {keywords_file}")
@@ -160,7 +183,7 @@ def main():
         print(f"     内容: {DEFAULT_KEYWORDS.strip()}")
     print()
 
-    # 4. 验证
+    # 验证
     print("=" * 50)
     print("  验证模型完整性")
     print("=" * 50)
@@ -170,10 +193,10 @@ def main():
         (MODELS_DIR / KWS_TARGET / "decoder-epoch-13-avg-2-chunk-16-left-64.onnx", "KWS decoder"),
         (MODELS_DIR / KWS_TARGET / "joiner-epoch-13-avg-2-chunk-16-left-64.int8.onnx", "KWS joiner"),
         (MODELS_DIR / KWS_TARGET / "tokens.txt", "KWS tokens"),
-        (MODELS_DIR / ASR_TARGET / "encoder.int8.onnx", "ASR encoder"),
-        (MODELS_DIR / ASR_TARGET / "decoder.onnx", "ASR decoder"),
-        (MODELS_DIR / ASR_TARGET / "joiner.int8.onnx", "ASR joiner"),
-        (MODELS_DIR / ASR_TARGET / "tokens.txt", "ASR tokens"),
+        (MODELS_DIR / PARA_TARGET / "model.int8.onnx", "Paraformer model.int8"),
+        (MODELS_DIR / PARA_TARGET / "tokens.txt", "Paraformer tokens"),
+        (DENOISER_TARGET, "GTCRN denoiser"),
+        (VAD_TARGET, "Silero VAD"),
         (MODELS_DIR / "keywords.txt", "keywords.txt"),
     ]
 

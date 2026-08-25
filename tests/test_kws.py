@@ -63,12 +63,9 @@ def test_kws_detect(kws_test_wavs):
         sr, frames = _read_wav_frames(wav, frame_size)
         for fr in frames:
             # detector.process 期望 int16 帧
-            result = detector.process(fr.astype(np.int16))
-            if result is not None:
-                wake_word, confidence = result
+            wake_word = detector.process(fr.astype(np.int16))
+            if wake_word is not None:
                 assert isinstance(wake_word, str) and wake_word
-                # sherpa-onnx KWS 不输出置信度，第二项必须为 None
-                assert confidence is None
                 total_hits += 1
                 detector.reset_cooldown()
         detector.reset()

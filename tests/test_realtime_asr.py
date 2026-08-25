@@ -83,7 +83,7 @@ def test_realtime_transcribe_flow():
     pcm = _load_test_pcm()
 
     # 1) 唤醒
-    l._on_wakeword_detected("你好助手", None)
+    l._on_wakeword_detected("你好助手")
     assert l._asr_stream is not None, "唤醒后应创建 ASR stream"
     events_after_wake = {b["event"] for b in l._broadcasts}
     assert "state_changed" in events_after_wake, "唤醒应广播 state_changed(listening)"
@@ -117,7 +117,7 @@ def test_realtime_transcribe_flow():
 def test_listen_state_fallback():
     """AC-2.6.1：静音 ≥2s 且展示 ≥0.8s 后回落 idle 并广播 state_changed(idle)。"""
     l = _make_listener()
-    l._on_wakeword_detected("你好助手", None)
+    l._on_wakeword_detected("你好助手")
 
     # 模拟静音计时：直接驱动 _check_listening_fallback
     l._listening_start_time = 0.0  # 很早进入 listening

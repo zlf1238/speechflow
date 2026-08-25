@@ -50,19 +50,41 @@ def test_status_fields():
     required = {"running", "is_processing", "mic", "wake_words",
                 "last_detection", "history", "listen_state", "dropped_frames"}
     assert required.issubset(body.keys()), f"缺失字段: {required - set(body.keys())}"
+
+    # 运行状态：布尔
     assert isinstance(body["running"], bool)
     assert isinstance(body["is_processing"], bool)
+
+    # 麦克风状态
     assert body["mic"] is True  # 桩的 _stream 非 None
+
+    # 唤醒词列表与历史：list 结构
     assert isinstance(body["wake_words"], list)
     assert isinstance(body["history"], list)
+
+    # 监听状态：取值域 idle / listening（§2.6）
+    assert body["listen_state"] in ("idle", "listening")
+    assert body["listen_state"] == "idle"  # 桩值为 idle
+
+    # 最近一次唤醒：字段契约 {wake_word, confidence, success, timestamp}，
+    # confidence 恒为 null（sherpa-onnx KWS 无置信度，见 §3.1）
     assert body["last_detection"]["wake_word"] == "你好助手"
-    assert body["listen_state"] == "idle"
+    assert body["last_detection"]["confidence"] is None
+    assert body["last_detection"]["success"] is True
+    assert set(body["history"][0]) == {"wake_word", "confidence", "success", "timestamp"}
+
+    # 丢帧计数：非负整数（§3.1：满时丢最旧帧）
     assert isinstance(body["dropped_frames"], int)
+    assert body["dropped_frames"] == 0
 
 
 @pytest.mark.implemented
 def test_status_no_listener_fallback():
-    """TC-2.4.1：_listener 为 None 时回退 running=false / mic=null / last_detection=null。"""
+    """TC-2.4.1：_listener 为 None 时回退 running=false / mic=null / last_detection=null / listen_state=idle。
+
+    对齐需求 §3.1 注（AC-2.4.1）：服务未启动（_listener is None）时返回
+    {"running": false, "mic": null, "last_detection": null, "listen_state": "idle"}。
+    """
     server = WebServer(listener=None, port=0)
     app = server._create_app()
 
@@ -79,3 +101,5 @@ def test_status_no_listener_fallback():
     assert body["running"] is False
     assert body["mic"] is None
     assert body["last_detection"] is None
+    # §3.1 注：未启动时监听状态回退为 idle（补齐 listen_state 断言）
+    assert body["listen_state"] == "idle"

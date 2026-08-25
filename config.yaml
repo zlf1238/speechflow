@@ -7,7 +7,7 @@ audio:
   bit_depth: 16
   channels: 1
   device: null            # 麦克风设备索引（null=自动探测）；由设置页 microphone 名称解析写入
-  autosave_default: false # 转写未显式传 keep 时的默认保存行为（对应设置页 autosave 开关）
+  autosave_default: false # 转写未显式传 keep 时的默认落盘行为（对应设置页 autosave 开关）
 
 buffer:
   pre_trigger_seconds: 3  # 唤醒前缓冲音频时长（秒），用于实时转写给开头补字
@@ -17,7 +17,9 @@ sherpa:
     model_dir: models/kws-zipformer-zh-en
     keywords_file: models/keywords.txt
   asr:
-    streaming_model_dir: models/asr-zipformer-zh-int8
+    model_dir: models/paraformer-zh           # Paraformer 统一引擎目录（目标架构；main.py 读取键迁移见技术设计 §5）
+    denoiser_model: models/denoiser-gtcrn/model.onnx  # GTCRN 降噪模型（AudioProcessor 内部 OfflineSpeechDenoiser 使用，可选）
+    vad_model: models/vad/silero_vad.onnx     # Silero VAD 模型（VAD 判停使用，可选）
   endpoint:
     rule1_min_trailing_silence: 2.4
     rule2_min_trailing_silence: 1.2
@@ -27,6 +29,8 @@ wake_word:
   models: []
   threshold: 0.25         # KWS 检测阈值（越低越灵敏）；设置页 sensitivity（1-10）映射写入
   cooldown_seconds: 3
+  silence_fallback_seconds: 2.0     # VAD 静音回落阈值（可配置）
+  max_listening_seconds: 15.0       # 聆听绝对超时兜底（可配置）
 
 ipc:
   enabled: true

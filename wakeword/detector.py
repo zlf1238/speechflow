@@ -168,15 +168,15 @@ class WakeWordDetector:
             self._stream = stream
         logger.debug("KeywordSpotter 已创建/重建")
 
-    def process(self, audio_frame: np.ndarray) -> Optional[tuple[str, float]]:
+    def process(self, audio_frame: np.ndarray) -> Optional[str]:
         """处理一帧音频，检测唤醒词
 
         参数:
             audio_frame: int16 numpy 数组，单声道 16kHz
 
         返回:
-            命中时返回 (唤醒词文本, 置信度)；sherpa-onnx KWS 不输出置信度，故第二项为 None。
-            未命中返回 None。
+            命中时返回唤醒词文本（str）；未命中返回 None。
+            sherpa-onnx KWS 为阈值二值触发，不输出置信度，故返回值不含置信度。
         """
         # 冷却期检查
         if time.time() - self._last_trigger_time < self.cooldown_seconds:
@@ -234,13 +234,13 @@ class WakeWordDetector:
 
             if keyword:
                 # sherpa-onnx 的 KeywordResult 只含 keyword/tokens/timestamps/start_time，
-                # 没有 score/prob 字段——KWS 是阈值二值触发，库本身不输出任何置信度。
-                # 因此这里返回 None，由上层如实标注"按阈值触发"，而不是伪造一个 0-1 数字。
+                # 没有 score/prob 字段——KWS 是阈值二值触发，库本身不输出任何置信度，
+                # 故直接返回唤醒词文本，由上层如实标注"按阈值触发"。
                 self._last_trigger_time = time.time()
                 logger.info("唤醒词命中: %s (threshold=%.2f)", keyword, self.threshold)
                 # 重置 stream 以准备下一次检测
                 spotter.reset_stream(stream)
-                return (keyword, None)
+                return keyword
 
         return None
 

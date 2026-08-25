@@ -219,4 +219,4 @@ class TestTranscribeSuccess:
         assert isinstance(data["text"], str)
         assert isinstance(data["duration"], (int, float))
         assert isinstance(data["segments"], list)
-        assert data["preprocess_applied"] in ("none", "l0", "l0+l1")
+        assert data["preprocess_applied"] in ("none", "l0", "l0+enhanced")
