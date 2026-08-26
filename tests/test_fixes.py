@@ -5,7 +5,6 @@
 """
 import copy
 import socket
-import threading
 
 import numpy as np
 import pytest
@@ -78,53 +77,6 @@ class TestDetectorSetThreshold:
             d.set_threshold(0.0)
 
 
-# ── FIX-06：热词热更新（活跃 stream → 拒绝替换；finalize → 可替换）──
-
-class TestHotwordsReload:
-    class MockRec:
-        def __init__(self, tag):
-            self.tag = tag
-            self.streams = []
-        def create_stream(self):
-            s = f"s-{len(self.streams)}"
-            self.streams.append((s, self.tag))
-            return s
-
-    def _make_engine(self, monkeypatch):
-        import asr.engine as eng
-        e = eng.ASREngine.__new__(eng.ASREngine)
-        e._recognizer = self.MockRec("old")
-        e._stream_recognizers = {}
-        e._recognizer_lock = threading.Lock()
-        e._hotwords_score = 0.0
-        e._endpoint_config = {}
-        e._create_recognizer = lambda hf, score: self.MockRec("new")
-        monkeypatch.setattr(eng, "_build_hotwords_file", lambda: None)
-        return e
-
-    def test_active_stream_blocks_reload(self, monkeypatch):
-        e = self._make_engine(monkeypatch)
-        e.create_stream()
-        assert e.reload_hotwords() is False  # 活跃 stream：拒绝替换
-        assert e._recognizer.tag == "old"
-
-    def test_reload_after_finalize(self, monkeypatch):
-        e = self._make_engine(monkeypatch)
-        s = e.create_stream()
-        e._stream_recognizers.pop(s)  # 模拟 finalize 注销
-        assert e.reload_hotwords() is True
-        assert e._recognizer.tag == "new"
-
-    def test_reload_build_fails_keeps_old(self, monkeypatch):
-        e = self._make_engine(monkeypatch)
-        def boom(hf, score):
-            raise RuntimeError("构建失败")
-        e._create_recognizer = boom
-        with pytest.raises(RuntimeError):
-            e.reload_hotwords()
-        assert e._recognizer.tag == "old"
-
-
 # ── FIX-03/04：回落封装（状态重置 + KWS reset）──
 
 class TestFallbackToIdle:
@@ -139,7 +91,6 @@ class TestFallbackToIdle:
         l._dropped_frames = 0
         l._consecutive_errors = 0
         l._last_error_type = None
-        l._hotwords_pending = False
         l._asr = type("A", (), {"finalize_stream": lambda s, x: "", "add_punctuation": lambda s, t: t})()
         calls = {"n": 0}
         l._detector = type("DD", (), {"reset": lambda self: calls.__setitem__("n", calls["n"] + 1)})()
@@ -217,25 +168,6 @@ class TestFindFreePort:
         l = WakeFlowListener.__new__(WakeFlowListener)
         # max_tries=0 → 直接返回 base（边界）
         assert l._find_free_port(60000, max_tries=0) == 60000
-
-
-# ── FIX-22：转写文本日志脱敏（env 开关）──
-
-class TestLogRedaction:
-    def test_redaction_flag_defaults_off(self):
-        import os
-        from asr.engine import _LOG_TRANSCRIPTION_TEXT
-        # 未设 env 时默认脱敏（不打印全文）
-        assert "SPEECHFLOW_LOG_TEXT" not in os.environ or os.environ["SPEECHFLOW_LOG_TEXT"] != "1"
-        assert _LOG_TRANSCRIPTION_TEXT is False
-
-    def test_redaction_flag_controllable(self, monkeypatch):
-        # 属性由 env 决定，且可通过 monkeypatch 覆盖（保持模块可用性）
-        import asr.engine as eng
-        monkeypatch.setattr(eng, "_LOG_TRANSCRIPTION_TEXT", True)
-        assert eng._LOG_TRANSCRIPTION_TEXT is True
-        monkeypatch.setattr(eng, "_LOG_TRANSCRIPTION_TEXT", False)
-        assert eng._LOG_TRANSCRIPTION_TEXT is False
 
 
 # ── FIX-23：上传文件名消毒 ──

@@ -5,6 +5,10 @@
 静音结束广播 final_text；监听状态通过 state_changed 事件暴露。
 
 不依赖真实麦克风：手动驱动 WakeFlowListener 的唤醒与收尾逻辑。
+
+任务 12（裁决 B）：整体 skip——本文件为旧流式语义（feed_stream/实时 partial），
+目标架构 Paraformer 为非流式（后台提交路径，唤醒→整段缓冲→一次性转写），
+无法简单适配；任务 14 冒烟时按 AC-2.2.1 重写。
 """
 import collections
 import queue
@@ -14,6 +18,10 @@ import numpy as np
 import pytest
 
 from main import WakeFlowListener
+
+# 任务 12（裁决 B）：旧流式语义，目标架构非流式，任务 14 冒烟时按 AC-2.2.1 重写
+pytestmark = pytest.mark.skip(reason="旧流式语义（feed_stream）已随 asr/engine.py 删除；"
+                                     "目标架构 Paraformer 非流式，任务 14 冒烟时按 AC-2.2.1 重写")
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -47,7 +55,6 @@ def _make_listener():
     l._dropped_frames = 0
     l._consecutive_errors = 0
     l._last_error_type = None
-    l._hotwords_pending = False
 
     # 目标架构（任务 10）：删除 OfflineASR 中间层，直接注入 AudioProcessor；
     # 用例主体仍为旧 stream 语义（模型缺失时在构造处失败，属既有环境问题）

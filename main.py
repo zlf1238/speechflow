@@ -88,9 +88,6 @@ class WakeFlowListener:
         self._consecutive_errors = 0
         self._last_error_type: Optional[str] = None
 
-        # 热词热更新排队标志（web 端增删唤醒词后置位，主循环空闲时执行）
-        self._hotwords_pending = False
-
         # 音频帧队列（音频捕获回调 → 主循环）
         self._frame_queue: queue.Queue[np.ndarray] = queue.Queue(maxsize=100)
 
@@ -284,40 +281,6 @@ class WakeFlowListener:
         except queue.Full:
             self._dropped_frames += 1
 
-    def request_hotwords_reload(self):
-        """请求热词热更新（web 端增删/启停唤醒词后调用）
-
-        仅置位标志，实际重建由主循环在空闲（idle 且未处理）时执行，
-        避免在 Web 请求线程内执行秒级 ONNX 重建、也避免打断进行中的聆听。
-        """
-        if self._audio_processor is None:
-            logger.info("ASR 未就绪，跳过热词热更新")
-            return
-        self._hotwords_pending = True
-        logger.info("热词热更新已排队（空闲时执行）")
-
-    def _maybe_reload_hotwords(self):
-        """主循环内执行热词热更新（每帧检查，空闲时触发）
-
-        - 仅在 idle 且未处理、ASR 就绪时尝试；
-        - reload_hotwords() 返回 False（存在活跃 stream，如文件转写进行中）
-          时保持 pending，下一帧重试；
-        - 异常时取消本次请求，避免无限重试刷日志。
-        """
-        if not self._hotwords_pending:
-            return
-        if self._listen_state != "idle" or self._is_processing or self._audio_processor is None:
-            return
-        try:
-            ok = self._audio_processor.reload_hotwords()
-            if ok:
-                self._hotwords_pending = False
-                logger.info("热词热更新完成")
-            # ok=False：存在活跃 stream（转写进行中），保持 pending 稍后重试
-        except Exception as e:
-            logger.warning("热词热更新失败，已取消本次请求: %s", e)
-            self._hotwords_pending = False
-
     def _get_buffer_audio(self, seconds: float) -> np.ndarray:
         """从音频缓冲区取出最近 N 秒的音频"""
         if not self._audio_buffer:
@@ -472,9 +435,6 @@ class WakeFlowListener:
                     logger.info("心跳: 帧#%d, 队列=%d, 缓冲帧=%d (%.1fs), 状态=%s, 处理中=%s, 丢帧=%d",
                                 frame_count, qsize, buf_frames, buf_seconds,
                                 self._listen_state, self._is_processing, self._dropped_frames)
-
-                # 热词热更新（空闲时执行，不打断聆听）
-                self._maybe_reload_hotwords()
 
                 # ── 监听状态回落逻辑 ──
                 if self._listen_state == "listening":

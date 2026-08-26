@@ -4,9 +4,8 @@
 基于 sherpa-onnx OfflineRecognizer，实时与文件两条路径汇聚到 transcribe()。
 """
 
-from asr.engine import ASREngine
 from asr.processor import AudioProcessor
 from asr.router import AudioRouter
 from asr.exceptions import DecodeError, PreprocessError
 
-__all__ = ["ASREngine", "AudioProcessor", "AudioRouter", "DecodeError", "PreprocessError"]
+__all__ = ["AudioProcessor", "AudioRouter", "DecodeError", "PreprocessError"]

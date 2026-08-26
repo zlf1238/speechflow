@@ -132,12 +132,6 @@ def _sync_keywords_file(items: list[dict]):
             _listener._detector.reload_keywords()
         except Exception as e:
             logger.error("关键词热加载失败: %s", e)
-    # 请求热词热更新（ASR 热词文件与唤醒词联动；主循环空闲时重建 recognizer）
-    if _listener is not None:
-        try:
-            _listener.request_hotwords_reload()
-        except Exception as e:
-            logger.warning("请求热词热更新失败: %s", e)
 
 
 def _wakewords_for_api() -> list[dict]:
