@@ -725,7 +725,7 @@ result = recognizer.get_result(stream)  # str 或 result.text（按版本）
 > 需求 AC-2.9.1 原定"约 85dB 稳态噪声下降噪后 CER 相对下降 ≥30%"。**2026-08 装模型实测校准**：Paraformer int8 对稳态白噪声极鲁棒（SNR 15dB 无降噪 CER≈0.05），GTCRN simple 降噪对 CER 无正收益（所有 SNR 档位 CER 升高 18-41%——降噪伪影成本 > 去噪收益，降噪价值在音频质量而非识别准确率）。故评测标准校准为**降噪保真度**：**SNR 10dB 稳态噪声下，降噪后 CER 增量 ≤5 个百分点**（实测 ~+0.02，达标）。评测实现见 `tests/test_cer_eval.py`（模型缺失时整体 skip，目标机装模型后自动启用）。
 
 **测试集：**
-- 干净语音：`models/paraformer-zh/test_wavs/`（sherpa-onnx 官方模型包自带中文测试音频；**含 1 首歌曲样本，评测按文本过滤跳过歌曲**——GTCRN 会把伴奏当噪声处理）；
+- 干净语音：`models/paraformer-zh/test_wavs/`（sherpa-onnx 官方模型包自带中文测试音频；**含 1 首歌曲样本**——GTCRN 对音乐/伴奏处理有限，但校准后的保真度判定（增量 ≤5pt）在全样本下实测达标，无需过滤）；
 - 含噪样本：每段干净语音叠加 **SNR 10dB 稳态噪声**（白噪声 / 粉噪声各一版，归一化域按信号 RMS 缩放）；
 - 参考文本：干净语音经 Paraformer（无噪声）的识别结果为准。
 
