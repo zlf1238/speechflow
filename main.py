@@ -468,8 +468,8 @@ class WakeFlowListener:
         """检查 listening 状态是否超时回落（用于帧队列空时也能回落）
 
         两条回落路径（都走 _fallback_to_idle 统一封装）：
-          1. 静音超时：有静音计时且持续静音 ≥ SILENCE_FALLBACK_SECONDS；
-          2. 绝对超时：listening 总时长 ≥ MAX_LISTENING_SECONDS（无论是否有声，
+          1. 静音超时：有静音计时且持续静音 ≥ self._silence_fallback_seconds；
+          2. 绝对超时：listening 总时长 ≥ self._max_listening_seconds（无论是否有声，
              防高底噪环境下恒有声导致状态机永不回落）。
         """
         if self._listen_state != "listening":
@@ -481,11 +481,11 @@ class WakeFlowListener:
             return
 
         if self._silence_start_time is not None:
-            if now - self._silence_start_time >= SILENCE_FALLBACK_SECONDS:
+            if now - self._silence_start_time >= self._silence_fallback_seconds:
                 self._fallback_to_idle()
                 return
 
-        if elapsed_display >= MAX_LISTENING_SECONDS:
+        if elapsed_display >= self._max_listening_seconds:
             logger.warning("聆听超时 %.0fs（队列空闲检查），强制回落 idle", elapsed_display)
             self._fallback_to_idle()
 

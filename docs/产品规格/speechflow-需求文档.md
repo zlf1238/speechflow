@@ -746,7 +746,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 ### AC-2.2.1 实时转写流程【已实现】
 <!-- wiki-meta: id=AC-2.2.1 | status=implemented | source=main.py(_on_wakeword_detected/_main_loop/_finalize_listening),web/server.py(/ws/asr) | links=REQ-2.2,REQ-2.4,REQ-2.6,TC-2.2.1 -->
 
-- 唤醒后进入 listening，缓冲音频 + 后续音频送识别引擎（**现行**：Zipformer 流式逐帧；**目标架构 REQ-2.9**：VAD 判停后整段送 Paraformer 非流式）；
+- 唤醒后进入 listening，缓冲音频 + 后续音频送识别引擎（**现行（REQ-2.9 已落地）**：VAD 判停后整段送 AudioProcessor 统一降噪 + Paraformer 非流式整句识别；重构前为 Zipformer 流式逐帧，见 git 历史）；
 - **增量输出**（预留通道，实际场景为整句输出）：最终识别结果通过 `WS /ws/asr` 推送 `asr_result`；`asr_partial` 通道保留但不推送（REQ-2.9 落地后不再有逐字增量）；
 - 静音结束输出最终文字，通过 IPC 广播 `final_text`，同时 `WS /ws/asr` 桥接推送 `asr_result`；
 - **Web 呈现（形态 B）**：聆听中期间状态灯旁实时显示当前识别结果，本句结束后文字沉淀到「💬 实时转写」历史卡片；前端仅消费 `/ws/asr`，不轮询 `/api/status`；
@@ -756,14 +756,14 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 ### AC-2.3.1 录音文件转写【已实现】
 <!-- wiki-meta: id=AC-2.3.1 | status=implemented | source=web/server.py(POST /api/transcribe),asr/processor.py | links=REQ-2.3,TC-2.3.1 -->
 
-- `POST /api/transcribe` 接收 MP3/WAV，返回 `{text, duration, segments, preprocess_applied}`；
+- `POST /api/transcribe` 接收 MP3/WAV，返回 `{text, duration, segments, preprocess_applied, model_applied}`；
 - 非 MP3/WAV 格式（按扩展名 / `content-type` 判定）返回 `415`，且不尝试解码；
 - 单文件超过 25 MB（26214400 字节）返回 `413`，且不读取文件内容；
 - 校验顺序为「格式 → 大小 → 解码」，即格式与大小校验发生在读取/解码之前；
-- **当前实现**：解码 → L0 基础归一 → noisereduce 降噪（自适应）→ Zipformer 流式引擎；`preprocess` 参数支持 `auto`/`l0`/`l0l1`/`none`；
-- **目标架构变更**：noisereduce 替换为 AudioProcessor 统一降噪（GTCRN）；L0 标准化并入 AudioProcessor（去静音裁剪）；预处理仅剩增强链路的 BPF+MEDFILT，全部处理由 AudioProcessor 完成；
+- **当前实现（目标架构）**：解码 → AudioProcessor 统一处理（标准化（原 L0）+ GTCRN 降噪 + [增强级 BPF+MEDFILT] + Paraformer 非流式识别 + 标点恢复）；`preprocess` 参数支持 `auto`/`none`（`l0`/`l0l1` 已废弃——L0 标准化并入 AudioProcessor，选 l0/l0l1 返回 `422`）；
+- **目标架构变更（已落地）**：noisereduce 替换为 AudioProcessor 统一降噪（GTCRN）；L0 标准化并入 AudioProcessor（去静音裁剪）；预处理仅剩增强链路的 BPF+MEDFILT，全部处理由 AudioProcessor 完成；
 - 预处理任一级失败或依赖缺失时**降级跳过**并打 `warning`，不中断；仅解码失败返回 `400`；
-- **外部服务接口**：支持 `source=service` 与 `preprocess` 参数。**当前实现**：取值 `auto`/`l0`/`l0l1`/`none`；**目标架构**：简化为 `auto`/`none`（`l0`/`l0l1` 已废弃——L0 标准化并入 AudioProcessor）。非法取值返回 `422`；响应含 `preprocess_applied` 字段回显实际生效级别；
+- **外部服务接口**：支持 `source=service` 与 `preprocess` 参数。取值 `auto`/`none`；`model` 参数（`auto`/`standard`/`enhanced`，见 AC-2.7.1）。非法取值返回 `422`；`preprocess=none` 与 `model=enhanced` 互斥（422，技术设计 §3.8.2）；响应含 `preprocess_applied` 与 `model_applied` 字段回显实际生效级别与链路；
 - **文件保存策略（默认即弃）**：转写完成后原始录音**默认不落盘**（用完即弃），系统不保留用户录音副本；仅当显式传 `keep=true` 时保存原始文件至 `uploads/<yyyy-mm-dd>/<source>_<timestamp>_<原文件名>`，保留期固定 30 天、到期清理；`keep` 取值非 `true`/`false` 时返回 `422`；保存失败（磁盘满/无权限）仅打 `warning`，不阻塞转写结果返回。
 
 ### AC-2.4.1 运行状态查询契约【已实现】

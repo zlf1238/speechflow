@@ -147,13 +147,16 @@ def _make_fallback_listener(listen_state="listening", listening_start_delta=None
 
     listening_start_delta / silence_start_delta：距现在的秒数（None 表示未开始计时）。
     """
-    from main import WakeFlowListener
+    from main import WakeFlowListener, SILENCE_FALLBACK_SECONDS, MAX_LISTENING_SECONDS
     listener = WakeFlowListener.__new__(WakeFlowListener)
     listener._listen_state = listen_state
     listener._listening_start_time = (
         time.time() - listening_start_delta if listening_start_delta is not None else None)
     listener._silence_start_time = (
         time.time() - silence_start_delta if silence_start_delta is not None else None)
+    # 任务 14 最终评审 I-3：_check_listening_fallback 读实例配置值（与 _process_listening_frame 一致）
+    listener._silence_fallback_seconds = SILENCE_FALLBACK_SECONDS
+    listener._max_listening_seconds = MAX_LISTENING_SECONDS
     listener._ipc = ipc
     listener._asr_stream = None
     listener._asr = None
@@ -169,12 +172,12 @@ class TestListenStateFallback:
     def test_max_listening_seconds_constant(self):
         """聆听绝对超时兜底常量存在且为正值。
 
-        需求 §2.6 / REQ-2.9 目标为 15 秒；当前实现 MAX_LISTENING_SECONDS=30.0，
-        属 REQ-2.9 迁移范畴（代码未迁移前不在此断言具体值，避免固化错误数值）。
+        需求 §2.6 / REQ-2.9 目标为 15 秒；REQ-2.9 已落地（任务 8），
+        MAX_LISTENING_SECONDS=15.0，main.py 亦配置化读取（_max_listening_seconds）。
         """
         from main import MAX_LISTENING_SECONDS
         assert isinstance(MAX_LISTENING_SECONDS, (int, float))
-        assert MAX_LISTENING_SECONDS > 0
+        assert MAX_LISTENING_SECONDS == 15.0
 
     def test_silence_timeout_falls_back_to_idle(self):
         """静音 ≥ SILENCE_FALLBACK_SECONDS 且展示 ≥ 最短展示 → 回落 idle，

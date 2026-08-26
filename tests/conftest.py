@@ -24,25 +24,9 @@ def kws_model_dir(repo_root):
 
 
 @pytest.fixture(scope="session")
-def asr_model_dir(repo_root):
-    """ASR 模型目录（如不存在则返回 None，相关用例自行 skip）。"""
-    d = repo_root / "models" / "asr-zipformer-zh-int8"
-    return d if d.exists() else None
-
-
-@pytest.fixture(scope="session")
 def kws_test_wavs(kws_model_dir):
     """KWS 测试音频目录（含 keywords.txt 与 *.wav）。"""
     if kws_model_dir is None:
         return None
     d = kws_model_dir / "test_wavs"
-    return d if d.exists() else None
-
-
-@pytest.fixture(scope="session")
-def asr_test_wavs(asr_model_dir):
-    """ASR 测试音频目录。"""
-    if asr_model_dir is None:
-        return None
-    d = asr_model_dir / "test_wavs"
     return d if d.exists() else None

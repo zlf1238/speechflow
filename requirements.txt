@@ -11,8 +11,9 @@ miniaudio>=1.0
 soundfile>=0.12  # miniaudio 不可用时的解码回退（asr/processor.py _decode_audio）
 scipy>=1.10.0    # 增强级 BPF+MEDFILT（asr/preprocess.py enhanced_preprocess，技术设计 §3.7；缺失时增强级降级跳过）
 
-# 注：noisereduce 未列入依赖——现行 asr/preprocess.py 的 L1 降噪为"可选启用"
-# （noisereduce > webrtc > 跳过，见代码注释），目标架构由 GTCRN 取代（技术设计 §3.6）。
+# 注：noisereduce 未列入依赖——旧 L1 降噪（asr/preprocess.py preprocess/_apply_l1）已随
+# 目标架构删除（任务 14 最终评审 M-7），降噪统一为 AudioProcessor 内部 GTCRN
+# （OfflineSpeechDenoiser，技术设计 §3.6）。
 
 # test deps (acceptance tests: tests/)
 pytest>=7.0.0

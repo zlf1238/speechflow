@@ -43,7 +43,12 @@ def _decode_audio(raw: bytes) -> tuple[np.ndarray, int]:
     except ImportError:
         import soundfile as sf
         import io
+        # libsndfile 按文件实际采样率读出（可能非 16k，如 44.1k/48k），
+        # 与 miniaudio 分支保持一致：统一重采样到 16kHz（_resample 线性插值）。
         pcm, sr = sf.read(io.BytesIO(raw), dtype="int16")
+        if sr != 16000:
+            pcm = _resample(pcm, sr, 16000)
+            sr = 16000
         return pcm, sr
     except DecodeError:
         raise
@@ -210,7 +215,10 @@ class AudioProcessor:
 
     def _recognize(self, pcm: np.ndarray) -> str:
         stream = self._recognizer.create_stream()
-        stream.accept_waveform(16000, pcm.astype(np.float32))
+        # int16 输入必须归一（否则量级错 32768×，识别全乱）；float32 原样直传
+        samples = (pcm.astype(np.float32) / 32768.0
+                   if pcm.dtype == np.int16 else pcm.astype(np.float32))
+        stream.accept_waveform(16000, samples)
         self._recognizer.decode_stream(stream)
         result = self._recognizer.get_result(stream)
         return result.strip() if isinstance(result, str) else result.text.strip()
@@ -228,6 +236,13 @@ class AudioProcessor:
                 # 无 ROUTER 时回退直判（与任务 2 相同）
                 enhanced = (model == "enhanced")
                 model_applied = "enhanced" if enhanced else "standard"
+            # §3.8.2 互斥防御：preprocess=none（跳过标准化）与 model=enhanced 互斥——
+            # 增强级输入须为标准化后 16kHz float32 单声道；直调 transcribe_bytes 绕过
+            # web 校验时在此兜底降级为 standard（normalize=False 输入不满足增强级契约）
+            if enhanced and preprocess == "none":
+                logger.warning("preprocess=none 与 model=enhanced 互斥，增强级降级为 standard")
+                enhanced = False
+                model_applied = "standard"
             result = self.transcribe(pcm, sr, enhanced=enhanced,
                                      normalize=(preprocess != "none"))
             result["model_applied"] = model_applied

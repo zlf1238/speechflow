@@ -393,6 +393,13 @@ class WebServer:
                 raise HTTPException(status_code=422, detail=f"source 取值非法: '{source}'，合法取值: {VALID_SOURCE}")
             if keep not in VALID_KEEP:
                 raise HTTPException(status_code=422, detail=f"keep 取值非法: '{keep}'，合法取值: {VALID_KEEP}")
+            # §3.8.2 互斥：preprocess=none（跳过标准化）与 model=enhanced（增强级）互斥——
+            # 增强级输入须为标准化后 16kHz float32 单声道，none 直送不满足契约
+            if preprocess == "none" and model == "enhanced":
+                raise HTTPException(
+                    status_code=422,
+                    detail="preprocess=none 与 model=enhanced 互斥（增强级要求已标准化的输入）",
+                )
 
             # ── 2. 格式校验（415）── 按扩展名 + content-type 判定
             filename = file.filename or ""
