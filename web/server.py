@@ -32,8 +32,9 @@ ALLOWED_CONTENT_TYPES = {
 # 文件大小上限（25 MB = 26214400 字节）
 MAX_FILE_SIZE = 26214400
 
-# preprocess / source / keep 合法取值
-VALID_PREPROCESS = {"auto", "l0", "l0l1", "none"}
+# preprocess / source / keep / model 合法取值
+VALID_MODEL = {"auto", "standard", "enhanced"}
+VALID_PREPROCESS = {"auto", "none"}   # 裁决 A：l0/l0l1 已废弃（§3.5）
 VALID_SOURCE = {"web", "service"}
 VALID_KEEP = {"true", "false"}
 
@@ -376,6 +377,7 @@ class WebServer:
         async def transcribe(
             file: UploadFile = File(...),
             preprocess: str = Form("auto"),
+            model: str = Form("auto"),
             source: str = Form("web"),
             keep: str = Form("false"),
             language: str = Form("zh"),
@@ -390,6 +392,9 @@ class WebServer:
             # ── 1. 参数校验（422）──
             if preprocess not in VALID_PREPROCESS:
                 raise HTTPException(status_code=422, detail=f"preprocess 取值非法: '{preprocess}'，合法取值: {VALID_PREPROCESS}")
+            if model not in VALID_MODEL:
+                raise HTTPException(status_code=422,
+                                    detail=f"model 取值非法: '{model}'，合法取值: {VALID_MODEL}")
             if source not in VALID_SOURCE:
                 raise HTTPException(status_code=422, detail=f"source 取值非法: '{source}'，合法取值: {VALID_SOURCE}")
             if keep not in VALID_KEEP:
@@ -456,6 +461,7 @@ class WebServer:
                     source=source,
                     keep=keep_flag,
                     original_name=filename,
+                    model=model,
                 )
             except DecodeError as e:
                 # 解码失败 → 400

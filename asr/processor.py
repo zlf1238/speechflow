@@ -225,12 +225,16 @@ class AudioProcessor:
                          model: str = "auto") -> dict:
         with self._transcribe_lock:
             pcm, sr = _decode_audio(raw)
-            # model 参数驱动增强决策：本任务阶段 ROUTER 未接入，
-            # 先按 model 直判（任务 11 替换为 router.route）
-            enhanced = (model == "enhanced")
+            if self._router is not None:
+                r = self._router.route(source="file", model=model, pcm=pcm)
+                enhanced, model_applied = r.enhanced, r.model_applied
+            else:
+                # 无 ROUTER 时回退直判（与任务 2 相同）
+                enhanced = (model == "enhanced")
+                model_applied = "enhanced" if enhanced else "standard"
             result = self.transcribe(pcm, sr, enhanced=enhanced,
                                      normalize=(preprocess != "none"))
-            result["model_applied"] = "enhanced" if enhanced else "standard"
+            result["model_applied"] = model_applied
             if keep:
                 from asr.uploads import save_upload
                 save_upload(raw, source, original_name)

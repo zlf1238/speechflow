@@ -214,3 +214,59 @@ class TestTranscribeSuccess:
         assert isinstance(data["duration"], (int, float))
         assert isinstance(data["segments"], list)
         assert data["preprocess_applied"] in ("none", "l0", "l0+enhanced")
+
+
+# ── 任务 11：model 参数 + model_applied 回显 + VALID_PREPROCESS 收窄 ──
+
+class TestTranscribeModelParam:
+    """任务 11：model 参数校验（422）、model_applied 回显、preprocess 收窄（裁决 A）"""
+
+    @pytest.mark.asyncio
+    async def test_transcribe_model_enhanced_returns_model_applied(self, app_no_asr, monkeypatch):
+        """model=enhanced → model_applied=enhanced"""
+        # stub：替换 audio_processor 为假对象
+        class FakeAP:
+            def transcribe_bytes(self, raw, preprocess, source, keep,
+                                 original_name, model="auto"):
+                return {"text": "测试", "duration": 1.0, "segments": [],
+                        "preprocess_applied": "l0+enhanced",
+                        "model_applied": "enhanced"}
+        from web import server as ws
+        monkeypatch.setattr(ws, "_asr", FakeAP())
+        # 现有测试无 client fixture（实际形态为 ASGITransport 手动构造），
+        # 此处按实际形态调整：复用 _make_wav_bytes + 手动构造 client
+        transport = ASGITransport(app=app_no_asr)
+        client = AsyncClient(transport=transport, base_url="http://test")
+        # 构造 multipart 请求上传 wav
+        wav = _make_wav_bytes(0.5)
+        resp = await client.post(
+            "/api/transcribe",
+            files={"file": ("t.wav", wav, "audio/wav")},
+            data={"model": "enhanced", "preprocess": "auto"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["model_applied"] == "enhanced"
+        assert body["preprocess_applied"] == "l0+enhanced"
+
+    @pytest.mark.asyncio
+    async def test_transcribe_invalid_model_returns_422(self, app_no_asr):
+        transport = ASGITransport(app=app_no_asr)
+        client = AsyncClient(transport=transport, base_url="http://test")
+        wav = _make_wav_bytes(0.5)
+        resp = await client.post(
+            "/api/transcribe",
+            files={"file": ("t.wav", wav, "audio/wav")},
+            data={"model": "bogus"})
+        assert resp.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_transcribe_invalid_preprocess_l0_returns_422(self, app_no_asr):
+        """裁决 A：l0/l0l1 已废弃，422"""
+        transport = ASGITransport(app=app_no_asr)
+        client = AsyncClient(transport=transport, base_url="http://test")
+        wav = _make_wav_bytes(0.5)
+        resp = await client.post(
+            "/api/transcribe",
+            files={"file": ("t.wav", wav, "audio/wav")},
+            data={"preprocess": "l0"})
+        assert resp.status_code == 422
