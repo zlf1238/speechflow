@@ -202,6 +202,11 @@ const cfgMic = ref('Realtek HD Audio (默认)')
 const cfgLang = ref('中文')
 const cfgSensitivity = ref(6)
 const cfgAutosave = ref('开启')
+// 4 项可配置参数（§5：wake_word.* / buffer.pre_trigger_seconds）
+const cfgMaxListening = ref(15)
+const cfgSilenceFallback = ref(2)
+const cfgCooldown = ref(3)
+const cfgPreTrigger = ref(3)
 const cfgSaving = ref(false)
 const cfgMsg = ref('')
 const cfgMsgType = ref('')
@@ -217,6 +222,11 @@ async function loadConfig() {
       if (cfg.sensitivity != null) cfgSensitivity.value = Number(cfg.sensitivity)
       if (cfg.autosave != null) cfgAutosave.value = cfg.autosave ? '开启' : '关闭'
       if (cfg.microphone) cfgMic.value = cfg.microphone
+      // 4 项可配置参数
+      if (cfg.wake_word?.max_listening_seconds != null) cfgMaxListening.value = Number(cfg.wake_word.max_listening_seconds)
+      if (cfg.wake_word?.silence_fallback_seconds != null) cfgSilenceFallback.value = Number(cfg.wake_word.silence_fallback_seconds)
+      if (cfg.wake_word?.cooldown_seconds != null) cfgCooldown.value = Number(cfg.wake_word.cooldown_seconds)
+      if (cfg.buffer?.pre_trigger_seconds != null) cfgPreTrigger.value = Number(cfg.buffer.pre_trigger_seconds)
     }
   } catch {
     /* 无 listener 时使用默认值 */
@@ -230,6 +240,15 @@ async function saveCfg() {
     sensitivity: Number(cfgSensitivity.value),
     autosave: cfgAutosave.value === '开启',
     microphone: cfgMic.value,
+    // 4 项可配置参数（嵌套键，后端白名单 deep-merge 接受 wake_word/buffer）
+    wake_word: {
+      max_listening_seconds: Number(cfgMaxListening.value),
+      silence_fallback_seconds: Number(cfgSilenceFallback.value),
+      cooldown_seconds: Number(cfgCooldown.value),
+    },
+    buffer: {
+      pre_trigger_seconds: Number(cfgPreTrigger.value),
+    },
   }
   try {
     const r = await saveConfig(payload)
@@ -359,6 +378,26 @@ onUnmounted(() => {
         <div class="field">
           <label>唤醒灵敏度（{{ cfgSensitivity }}）</label>
           <input type="range" min="1" max="10" v-model.number="cfgSensitivity" />
+        </div>
+        <div class="field">
+          <label>聆听超时（{{ cfgMaxListening }}s）</label>
+          <input type="range" min="5" max="60" step="1" v-model.number="cfgMaxListening" />
+          <div class="hint">说话超过此时长强制结束，防背景持续人声（电视/收音机）导致永不回落</div>
+        </div>
+        <div class="field">
+          <label>静音回落（{{ cfgSilenceFallback }}s）</label>
+          <input type="range" min="0.5" max="5" step="0.5" v-model.number="cfgSilenceFallback" />
+          <div class="hint">静音多久判定说话结束，越小回落越快、越易误截断</div>
+        </div>
+        <div class="field">
+          <label>唤醒冷却期（{{ cfgCooldown }}s）</label>
+          <input type="range" min="0" max="10" step="1" v-model.number="cfgCooldown" />
+          <div class="hint">唤醒后忽略重复唤醒的时长，0 表示不启用</div>
+        </div>
+        <div class="field">
+          <label>唤醒前缓冲（{{ cfgPreTrigger }}s）</label>
+          <input type="range" min="1" max="10" step="1" v-model.number="cfgPreTrigger" />
+          <div class="hint">唤醒前保留多少音频送给识别，为开头补字</div>
         </div>
         <div class="field">
           <label>自动保存转写文件</label>
