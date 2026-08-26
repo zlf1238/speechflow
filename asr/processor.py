@@ -152,6 +152,10 @@ class AudioProcessor:
             logger.warning("降噪模型加载失败，降噪跳过: %s", e)
             return None
 
+    def reload_hotwords(self):
+        """热词热更新（stub）：Paraformer 非流式模型无热词机制，忽略（任务 12 移除热词链）"""
+        logger.info("Paraformer 无热词机制，忽略热词更新")
+
     def _import_enhanced(self):
         """延迟导入增强级（scipy 缺失时返回 None，调用方降级）"""
         try:
