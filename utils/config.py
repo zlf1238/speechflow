@@ -33,16 +33,19 @@ DEFAULT_CONFIG: dict[str, Any] = {
         },
         "asr": {
             # 目标架构键（与 config.yaml 对齐，见技术设计 §5）：
-            # 现行代码仍读 streaming_model_dir（.get 回退默认），
-            # P0 AudioProcessor 任务（技术设计 §7）同步迁移读取键。
+            # 引擎已迁移为 AudioProcessor（asr/processor.py），读取键为 model_dir；
+            # streaming_model_dir（Zipformer 流式引擎专用）已随 engine.py 删除。
             "model_dir": "models/paraformer-zh",
             "denoiser_model": "models/denoiser-gtcrn/model.onnx",
             "vad_model": "models/vad/silero_vad.onnx",
+            "punctuation_model": "models/punct-zh/model.onnx",
         },
-        "endpoint": {
-            "rule1_min_trailing_silence": 2.4,
-            "rule2_min_trailing_silence": 1.2,
-            "rule3_min_utterance_length": 300,
+        "audio_router": {
+            # REQ-2.9 路由配置：default_model=auto/standard/enhanced；
+            # snr_threshold 低于则视为噪声环境（走增强级）。
+            "default_model": "auto",
+            "snr_threshold": 15,
+            "snr_analysis_enabled": True,
         },
     },
     "wake_word": {
@@ -88,10 +91,12 @@ def _resolve_config_paths(config: dict[str, Any]) -> dict[str, Any]:
         kws["keywords_file"] = _resolve_relative_path(kws["keywords_file"])
 
     asr_cfg = config.get("sherpa", {}).get("asr", {})
-    if asr_cfg.get("streaming_model_dir"):
-        asr_cfg["streaming_model_dir"] = _resolve_relative_path(asr_cfg["streaming_model_dir"])
-    if asr_cfg.get("punctuation_model"):
-        asr_cfg["punctuation_model"] = _resolve_relative_path(asr_cfg["punctuation_model"])
+    # 新增模型路径键（denoiser_model/vad_model/punctuation_model）统一解析为
+    # 项目根目录绝对路径：processor.py 内部亦自行解析，vad_model 消费方
+    # （vad.create_vad）直接透传 sherpa-onnx，必须依赖此处解析。
+    for key in ("denoiser_model", "vad_model", "punctuation_model"):
+        if asr_cfg.get(key):
+            asr_cfg[key] = _resolve_relative_path(asr_cfg[key])
 
     log_cfg = config.get("logging", {})
     if log_cfg.get("directory"):
