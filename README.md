@@ -17,14 +17,14 @@
                     │                                          │
  麦克风(80ms帧) ──→│  sherpa-onnx KeywordSpotter(KWS模型)     │
                     │      ↓ 命中唤醒词                        │
-                    │  取缓冲(前3秒) + 创建 ASR stream          │
+                    │  VAD判停(Silero VAD, sherpa-onnx VadModel)│
+                    │      ↓ 人声结束                           │
+                    │  整段缓冲 → AudioProcessor(标准化+GTCRN  │
+                    │   降噪+Paraformer识别+标点恢复)          │
                     │      ↓                                   │
-                    │  sherpa-onnx OnlineRecognizer(ASR模型)    │
-                    │      + 内置 Endpoint 检测                │
-                    │      ↓ 说话结束                           │
-                    │  输出文字 → IPC广播 → Web后台展示          │
+                    │  整句文字 → IPC广播 → Web后台展示         │
                     │                                          │
- Web上传文件 ──→│  sherpa-onnx OfflineRecognizer(共用ASR模型) │
+  Web上传文件 ──→│  AudioProcessor(共用，model参数选链)       │
                     │      ↓                                   │
                     │  返回 JSON → Web页面显示                 │
                     │                                          │
@@ -35,16 +35,21 @@
                     └─────────────────────────────────────────┘
 ```
 
-### 三状态切换
+### 两状态切换（idle / listening）
 
 ```
-  ┌──────────┐  命中唤醒词  ┌────────────┐  Endpoint  ┌────────────┐
-  │  IDLE    │ ──────────→ │ RECORDING  │ ──────────→ │ PROCESSING │
-  │ (只跑KWS)│              │ (KWS + ASR) │             │ (输出结果)  │
-  └──────────┘              └────────────┘             └────────────┘
-       ↑                                                  │
-       └──────────────────────────────────────────────────┘
-                        冷却期(3s)后回 IDLE
+  ┌──────────┐  命中唤醒词  ┌────────────┐
+  │  IDLE    │ ──────────→ │ LISTENING  │
+  │ (只跑KWS)│              │ (VAD判停+   │
+  └──────────┘              │  整段缓冲)   │
+       ↑                    └────────────┘
+       │                          │
+       │                          │ VAD静音≥2s（且最短展示≥0.8s）
+       │                          ↓
+       │                    AudioProcessor 整句识别 → 广播 final_text
+       └──────────────────────────────────┘
+            冷却期(3s，回落时重置)后回 IDLE
+            （聆听绝对超时兜底 15s，超时强制回落）
 ```
 
 ## 功能

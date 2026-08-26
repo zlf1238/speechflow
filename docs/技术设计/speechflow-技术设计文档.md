@@ -47,8 +47,8 @@ created: 2026-07-12
 ### 1.2 现行方案（sherpa-onnx 统一技术栈）
 
 - **KWS**：中英双语 Zipformer Transducer（`kws-zipformer-zh-en-3M-2025-12-20`，`KeywordSpotter`），开放词汇，自定义唤醒词只需 `keywords.txt`，无需重训模型。（方案演进对比见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)）
-- **ASR（现行）**：Zipformer 流式引擎（`OnlineRecognizer.from_transducer`，`asr/engine.py`），实时转写与文件转写共用。**目标架构（§3.6）**：统一切换为 Paraformer 非流式（`OfflineRecognizer.from_paraformer`），实时与文件共用同一 AudioProcessor 实例；标准链路与增强链路的区别仅在于是否启用**增强级预处理**（带通滤波 + 脉冲抑制，见 §3.7）。
-- **收益**：中文误触发率大幅下降、具备本地 ASR、依赖收敛（目标架构下为 `sherpa-onnx` + `pypinyin` + `miniaudio` + `scipy`；现行文件降噪依赖 `noisereduce` 将随 §3.6 统一降噪移除）。
+- **ASR（已实现，2026-08）**：Paraformer 非流式整句识别（`OfflineRecognizer.from_paraformer`），由 **AudioProcessor**（`asr/processor.py`）统一封装（标准化 + GTCRN 降噪 + Paraformer + 标点恢复），实时与文件转写共用同一实例；标准链路与增强链路的区别仅在于是否启用**增强级预处理**（带通滤波 + 脉冲抑制，见 §3.7）。重构前为 Zipformer 流式引擎（`asr/engine.py`，已删除，见 §1.3 与 git 历史）。
+- **收益**：中文误触发率大幅下降、具备本地 ASR、依赖收敛（`sherpa-onnx` + `pypinyin` + `miniaudio` + `scipy`；`noisereduce` 已随重构移除）。
 
 ### 1.3 已删除的模块（历史留档）
 
@@ -56,7 +56,7 @@ created: 2026-07-12
 |:-----|:-----|
 | `wakeword/train.py` | KWS 改为文本配置，无需录音训练 |
 | `wakeword/calibrator.py` | sherpa-onnx 方案不再需要校准 |
-| `audio/vad.py` | 改用 sherpa-onnx 内置 Endpoint 检测 |
+| `audio/vad.py` | 早期改用 sherpa-onnx 内置 Endpoint 检测（该机制随后随 Zipformer 流式引擎废弃，任务 12；现行判停为 Silero VAD，见 `vad/__init__.py`） |
 | `forwarder/` | 不再转发给下游 ASR 服务 |
 | `asr/engine.py` | Zipformer 流式引擎 + noisereduce 降噪，被 AudioProcessor（Paraformer 非流式 + GTCRN）取代，已删除（任务 12） |
 | `asr/offline.py` | OfflineASR 中间层，web/server.py 直接注入 AudioProcessor，已删除（任务 10） |
@@ -146,20 +146,22 @@ flowchart TB
     style CHECK fill:#d9d9d9,stroke:#888,color:#000000
 ```
 
-**架构说明（当前实现 vs 目标架构）：**
+**架构说明（当前实现 = 目标架构，2026-08）：**
 
-| 对比项 | 当前实现（代码现状） | 目标架构 |
+> REQ-2.7/2.8/2.9 已全部实现（任务 1-13），下表「当前实现」列即代码现状；「目标架构」列与之一致（历史差异见 git 历史，重构前为 Zipformer 流式 + 能量检测 + noisereduce）。
+
+| 对比项 | 当前实现（代码现状，2026-08） | 目标架构 |
 |:-------|:---------------------|:---------|
-| 实时降噪 | ❌ 不存在 | AudioProcessor 内部 OfflineSpeechDenoiser 整段降噪，VAD 判停后做一次，**无人说话零开销**（不再需要 Online 逐帧 7×24 空转） |
-| 文件降噪 | noisereduce 库（L1，`asr/preprocess.py`） | OfflineSpeechDenoiser（GTCRN），与实时共用同一实例；**1 种调用方式**（Offline 整段） |
-| VAD | ❌ 能量检测（RMS + 自适应底噪），在降噪之后 | SileroVAD 模型级，**在降噪之前**；跑在固定数值归一（int16→float32）后的帧上、不做自适应音量归一；人声结束后整段送 AudioProcessor 统一处理 |
-| 输入标准化（原 L0） | 文件路径单独 `preprocess.py`（声道/重采样/音量/静音裁剪） | **并入 AudioProcessor 内部标准化**（声道/重采样/音量归一，**去静音裁剪**），实时和文件共用 |
-| ASR 引擎 | Zipformer 流式（`OnlineRecognizer`，`asr/engine.py`） | Paraformer 非流式整句识别（`OfflineRecognizer`），归入 AudioProcessor |
-| 标点恢复 | CT-Transformer 单独组件（PUNCT） | 归入 AudioProcessor |
-| 增强级（BPF+MEDFILT） | ❌ 未实现 | AudioProcessor 内部增强子步骤（标准化之后、降噪之后执行），输入恒为 16kHz 单声道，滤波器参数不因采样率错位 |
-| 链路路由 | ❌ 未实现，只有 preprocess 参数 | AudioRouter 服务所有输入源，按来源（mic/file）+ model 参数选链 |
-| AudioProcessor | ❌ 未实现，标准化/降噪/ASR 分散 | 统一封装标准化 + 降噪 + ASR + 标点恢复，全系统唯一实例 |
-| model_applied 响应字段 | ❌ 未实现 | 响应中回显实际生效链路 |
+| 实时降噪 | ✅ AudioProcessor 内部 OfflineSpeechDenoiser 整段降噪，VAD 判停后做一次，**无人说话零开销**（不再需要 Online 逐帧 7×24 空转） | 同左（已实现） |
+| 文件降噪 | ✅ OfflineSpeechDenoiser（GTCRN），与实时共用同一实例；**1 种调用方式**（Offline 整段） | 同左（已实现） |
+| VAD | ✅ SileroVAD 模型级（`vad/__init__.py`），**在降噪之前**；跑在固定数值归一（int16→float32）后的帧上、不做自适应音量归一；人声结束后整段送 AudioProcessor 统一处理 | 同左（已实现） |
+| 输入标准化（原 L0） | ✅ 并入 AudioProcessor 内部标准化（声道/重采样/音量归一，**去静音裁剪**），实时和文件共用 | 同左（已实现） |
+| ASR 引擎 | ✅ Paraformer 非流式整句识别（`OfflineRecognizer`，`asr/processor.py`），归入 AudioProcessor | 同左（已实现） |
+| 标点恢复 | ✅ 归入 AudioProcessor（CT-Transformer，`OfflinePunctuation`） | 同左（已实现） |
+| 增强级（BPF+MEDFILT） | ✅ AudioProcessor 内部增强子步骤（`asr/preprocess.py enhanced_preprocess`，标准化之后、降噪之后执行），输入恒为 16kHz 单声道，滤波器参数不因采样率错位 | 同左（已实现） |
+| 链路路由 | ✅ AudioRouter（`asr/router.py`）服务所有输入源，按来源（mic/file）+ model 参数选链 | 同左（已实现） |
+| AudioProcessor | ✅ 统一封装标准化 + 降噪 + ASR + 标点恢复（`asr/processor.py`），全系统唯一实例 | 同左（已实现） |
+| model_applied 响应字段 | ✅ 响应中回显实际生效链路（`web/server.py` / `asr/processor.py`） | 同左（已实现） |
 | 唤醒链路 | 与实时路径共享 CAP 输出 | 保持独立，CAP 直接连 KW，不经 ROUTER（KWS 需原始音频，不经过降噪） |
 
 **三条路径（数据流与决策分离表述）：**
@@ -180,7 +182,7 @@ flowchart TB
 4. **唤醒前缓冲音频也被降噪**：唤醒前 3 秒缓冲的原始音频，在 VAD 判停后和后续音频一起整段降噪，不再丢失开头。
 5. **L0 并入 AudioProcessor，去掉静音裁剪**：输入标准化（声道/重采样/音量归一）对任何输入都无副作用，实时和文件完全共用同一条处理链。**去掉首尾静音裁剪**——Paraformer 对静音天然鲁棒，裁剪反而有误裁语音开头弱音的风险，且收益（省算力）有限。
 
-> **当前实现（代码现状）**：以下为实际代码运行的组件关系图。所有组件均为灰色实线（已实现），虚线为数据流/控制流。与上方目标架构对照，可清晰看到哪些功能尚未实现。
+> **历史实现（重构前，留档）**：以下为重构前（任务 1-13 之前）实际运行的组件关系图（能量检测 VAD + Zipformer 流式 + noisereduce）。**当前代码已全部切换为目标架构（上方架构图 + §3.6/§3.7/§3.8）**，本图仅留档对照，见 git 历史。
 
 ```mermaid
 flowchart TB
@@ -270,7 +272,7 @@ flowchart TB
     style CHECK fill:#d9d9d9,stroke:#666,color:#000
 ```
 
-**当前实现与目标架构的差异对照见上方「架构说明」表**（此处不再重复）。
+**当前实现（2026-08）即目标架构**，与上方「架构说明」表一致（REQ-2.7/2.8/2.9 已实现）；历史差异见 git 历史（重构前为 Zipformer 流式 + 能量检测 + noisereduce）。
 
 ### 2.2 状态机（两状态：idle / listening）
 

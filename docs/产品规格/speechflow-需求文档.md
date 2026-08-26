@@ -50,9 +50,9 @@ created: 2026-07-10
 ### 语音相关缩写
 
 - **KWS（Keyword Spotting，唤醒词检测）**：检测麦克风里是否出现预设唤醒词（如「你好小飞」）。本项目用 sherpa-onnx 的 `KeywordSpotter` 实现（§2.1）。方案选型见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)。
-- **ASR（Automatic Speech Recognition，自动语音识别）**：把语音转成文字。本项目规划用 sherpa-onnx 的 `OnlineRecognizer` 实现（§2.2、§2.3）。
-- **VAD（Voice Activity Detection，语音活动检测）**：判断一段音频里有没有人声。早期方案用过 Silero VAD，现行方案改用 sherpa-onnx 内置 Endpoint 检测（见技术设计文档 §1.3）。本需求 §2.6 规定「人声判定用轻量方式，不引入额外 VAD 模型」。
-- **Endpoint（端点 / 句末检测）**：sherpa-onnx 内置的「说话是否结束」判定机制，连续静音即视为一句话说完。是 VAD 的一种具体实现。
+- **ASR（Automatic Speech Recognition，自动语音识别）**：把语音转成文字。本项目已实现用 sherpa-onnx 的 `OfflineRecognizer`（Paraformer 非流式整句识别，AudioProcessor 统一封装，§2.2、§2.3）。
+- **VAD（Voice Activity Detection，语音活动检测）**：判断一段音频里有没有人声。已实现：**Silero VAD（sherpa-onnx `VadModel`）** 判停（`vad/__init__.py`，§2.6/§2.9）；早期曾用轻量能量检测，REQ-2.9 落地后由 VAD 模型取代（技术设计 §1.3）。
+- **Endpoint（端点 / 句末检测）**：sherpa-onnx 流式引擎的「说话是否结束」判定机制。**已废弃**：随 Zipformer 流式引擎（`asr/engine.py`）一并移除（任务 12），Paraformer 非流式无端点概念（见技术设计 §3.6.4）。
 
 ### 音频格式
 
@@ -71,7 +71,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 用户通过浏览器打开管理后台（`http://127.0.0.1:19531`）查看运行状态、管理唤醒词、上传录音文件转写。管理后台实时显示系统的**监听状态指示**（监听中 / 聆听中，见 §2.6），让用户随时知道程序是在等唤醒还是正在听自己说话。
 
-**技术栈（现行）：** 统一使用 `sherpa-onnx` 实现中文唤醒词检测（KWS）与语音识别（ASR）。早期基于 OpenWakeWord + Silero VAD 的方案已废弃。唤醒词方案的详细选型背景见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)。
+**技术栈（现行）：** 统一使用 `sherpa-onnx` 实现中文唤醒词检测（KWS）与语音识别（ASR，Paraformer 非流式，AudioProcessor 统一封装）与 VAD 判停（Silero VAD）。早期基于 OpenWakeWord + Silero VAD 的方案已废弃（REQ-2.9 又引入 Silero VAD 判停，见术语表）。唤醒词方案的详细选型背景见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)。
 
 **与外部系统的关系：** 通过本地 TCP/IPC 向外部 UI 进程广播事件（唤醒命中、识别结果）。UI 进程是独立项目，本程序不依赖其存在，无 UI 也可独立运行。
 
@@ -247,11 +247,11 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 <!-- wiki-meta: id=REQ-2.6 | status=implemented | source=main.py(_listen_state/_set_listen_state/_main_loop),web/server.py(/api/status listen_state) | links=AC-2.6.1 -->
 <!-- 使用场景：用户想要一个可见"生命体征"判断程序是否在听自己说话。 -->
-<!-- 行为边界：idle/listening两态；聆听中最短展示0.8s；静音2s回落；人声判定用轻量能量检测不引入VAD模型。 -->
+<!-- 行为边界：idle/listening两态；聆听中最短展示0.8s；静音2s回落；人声判定用 VAD 模型（Silero VAD，sherpa-onnx VadModel，REQ-2.9）。 -->
 
 > 状态：已实现。main.py 维护 `_listen_state`（`idle`/`listening`），由 `_set_listen_state()` 广播 IPC `state_changed`，并对外经 `/api/status` 的 `listen_state` 字段与 `WS /ws/asr` 的 `wakeword` 事件暴露。
 > 
-> **REQ-2.9 变更预告**：判停方式从「能量静音 ≥2s」改为「VAD 帧级语音活动检测 + 连续静音超时」；聆听绝对超时从 30s 收紧为 15s。详见 §2.9。
+> **REQ-2.9（已实现）落地说明**：判停方式已从「能量静音 ≥2s」改为「VAD 帧级语音活动检测（Silero VAD）+ 连续静音超时」；聆听绝对超时已从 30s 收紧为 15s。详见 §2.9。
 
 **解决的问题：** 系统唤醒后，用户无法判断程序到底「在不在听」。本功能给系统一个可见的「生命体征」，消除用户的不确定感。
 
@@ -701,7 +701,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 **不在范围（已决策移除）：**
 
 - 不保留下游 HTTP 转发（本项目自做 ASR）；
-- 不保留 Silero VAD（改用 sherpa-onnx 内置 Endpoint 检测）；
+- ~~不保留 Silero VAD（改用 sherpa-onnx 内置 Endpoint 检测）~~**（REQ-2.9 已引入 Silero VAD 判停，本项废弃）**；
 - 不保留录音训练 / 自动校准流程（KWS 改为文本配置唤醒词）；
 - 不引入 ffmpeg 命令行（用纯 Python 的 `miniaudio` 解码 MP3/WAV）。
 
