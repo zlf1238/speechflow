@@ -8,7 +8,7 @@ websockets>=12.0
 python-multipart>=0.0.6
 pypinyin>=0.50.0
 miniaudio>=1.0
-soundfile>=0.12  # miniaudio 不可用时的解码回退（asr/engine.py _decode_with_soundfile）
+soundfile>=0.12  # miniaudio 不可用时的解码回退（asr/processor.py _decode_audio）
 scipy>=1.10.0    # 增强级 BPF+MEDFILT（asr/preprocess.py enhanced_preprocess，技术设计 §3.7；缺失时增强级降级跳过）
 
 # 注：noisereduce 未列入依赖——现行 asr/preprocess.py 的 L1 降噪为"可选启用"

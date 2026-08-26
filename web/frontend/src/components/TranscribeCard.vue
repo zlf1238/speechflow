@@ -20,11 +20,15 @@ const loading = ref(false)
 const result = ref(null)
 const advanced = ref(false)
 const preprocess = ref('auto')
+const model = ref('auto')
 const keep = ref(false)
 const copied = ref(false)
 const fileInput = ref(null)
 
-const preprocessOpts = ['auto', 'l0', 'l0l1', 'none']
+// §3.5 收窄：l0/l0l1 已废弃（后端会 422），仅 auto/none
+const preprocessOpts = ['auto', 'none']
+// AC-2.7.2：模型档位 auto/standard/enhanced（与后端 VALID_MODEL 一致）
+const modelOpts = ['auto', 'standard', 'enhanced']
 
 function extOf(name) {
   const i = name.lastIndexOf('.')
@@ -158,6 +162,7 @@ async function start() {
   try {
     const r = await transcribeFile(file.value, {
       preprocess: preprocess.value,
+      model: model.value,
       keep: keep.value,
       source: 'web',
     })
@@ -282,6 +287,17 @@ function clearFile() {
             :class="{ on: preprocess === p }"
             @click="preprocess = p"
           >{{ p }}</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>识别模型</label>
+        <div class="seg">
+          <button
+            v-for="m in modelOpts"
+            :key="m"
+            :class="{ on: model === m }"
+            @click="model = m"
+          >{{ m }}</button>
         </div>
       </div>
       <div class="field inline">

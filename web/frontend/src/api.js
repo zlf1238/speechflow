@@ -110,13 +110,14 @@ export async function saveConfig(cfg) {
 }
 
 // 上传音频文件转写：POST /api/transcribe（multipart/form-data）
-// 字段 file 必填，preprocess/source/keep/language 可选
+// 字段 file 必填，preprocess/model/source/keep/language 可选
 // 错误读 res.json().detail（FastAPI HTTPException 标准字段），兼容 .error
 export async function transcribeFile(file, opts = {}) {
   const fd = new FormData()
   fd.append('file', file)
   fd.append('source', opts.source || 'web')
   if (opts.preprocess) fd.append('preprocess', opts.preprocess)
+  if (opts.model) fd.append('model', opts.model)
   if (opts.keep != null) fd.append('keep', opts.keep ? 'true' : 'false')
   if (opts.language) fd.append('language', opts.language)
   const res = await fetch('/api/transcribe', { method: 'POST', body: fd })

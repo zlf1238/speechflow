@@ -97,7 +97,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 灵敏度（检测阈值）、关键词加权分数、冷却时长**当前在 `config.yaml` 中可配置**（技术设计文档第 5 节说明后续计划将其固化为代码内部固定值）；
 - 检测到唤醒词时通过内部消息通道广播 `wakeword_detected` 事件（见 §3.2）。
 
-> **目标架构变更（冷却期与聆听中的关系：已决项，修正为方案 B，规划中）**：冷却期（3s）与聆听中静音回落（2s）是两个独立计时器。**冷却期的唯一作用是回落后的防重复触发**（用户连喊唤醒词、或话音刚落又立刻唤醒）——**回落 idle 时重置冷却起点**（冷却从回落时刻起算 3s，期间忽略唤醒命中，3s 后正常可再唤醒）。**聆听中不被打断由「仅 idle 状态响应唤醒命中」保证**（聆听中即使检测到唤醒词也不触发），与冷却期无关。回落完全由「连续静音 ≥ 2 秒（且最短展示 ≥ 0.8 秒）」决定，避免用户唤醒后思考超过 2 秒的指令丢失。详见 §2.6 状态转移。
+> **目标架构变更（冷却期与聆听中的关系：已决项，方案 B 已实现）**：冷却期（3s）与聆听中静音回落（2s）是两个独立计时器。**冷却期的唯一作用是回落后的防重复触发**（用户连喊唤醒词、或话音刚落又立刻唤醒）——**回落 idle 时重置冷却起点**（冷却从回落时刻起算 3s，期间忽略唤醒命中，3s 后正常可再唤醒）。**聆听中不被打断由「仅 idle 状态响应唤醒命中」保证**（聆听中即使检测到唤醒词也不触发），与冷却期无关。回落完全由「连续静音 ≥ 2 秒（且最短展示 ≥ 0.8 秒）」决定，避免用户唤醒后思考超过 2 秒的指令丢失。详见 §2.6 状态转移。
 
 **资源预期（KWS）：**
 
@@ -108,21 +108,21 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 ### 2.2 实时语音转文字（唤醒后）【已实现】
 
-<!-- wiki-meta: id=REQ-2.2 | status=implemented | source=main.py(_on_wakeword_detected/_main_loop/_finalize_listening),web/server.py(/ws/asr),asr/engine.py(feed_stream/finalize_stream) | links=AC-2.2.1,REQ-2.4,REQ-2.6 -->
+<!-- wiki-meta: id=REQ-2.2 | status=implemented | source=main.py(_on_wakeword_detected/_main_loop/_finalize_listening),web/server.py(/ws/asr),asr/processor.py(transcribe) | links=AC-2.2.1,REQ-2.4,REQ-2.6 -->
 <!-- 使用场景：唤醒后用户连续说话，系统实时把语音转成文字并呈现在Web页。 -->
 <!-- 行为边界：唤醒前3s缓冲+唤醒后持续音频一并送ASR；流式逐字(asr_partial)；静音判定结束；最终广播asr_result。 -->
 <!-- 呈现：形态B——聆听中指示灯旁实时显示逐字结果，结束后沉淀到「💬 实时转写」历史卡片；不涵盖REQ-2.3(文件转写自有展示)。 -->
 <!-- 推送：WS /ws/asr 流式推送；事件设计预留llm扩展位(后续对接LLM时复用同一通道)。 -->
 
-> 状态：已实现（**现行**：能量检测判停 + Zipformer 流式识别，`final_text` 由 `_finalize_listening` 广播）。**目标架构（REQ-2.9）**：VAD 判停 + Paraformer 非流式整句识别，整段送 AudioProcessor 统一处理，`final_text` 广播语义不变。`asr_partial` 增量通道为预留，不做逐字推送（本场景为 demo 项目，识别结果最终发给其他系统，无需逐字展示）。
+> 状态：已实现（REQ-2.9 落地：VAD 判停 + Paraformer 非流式整句识别，整段送 AudioProcessor 统一处理，`final_text` 由 `_finalize_listening` 广播；**转写实测待目标机装模型**）。`asr_partial` 增量通道为预留，不做逐字推送（本场景为 demo 项目，识别结果最终发给其他系统，无需逐字展示）。
 
-> **REQ-2.9（规划中）影响预告**：实时识别引擎将切换为**非流式整句识别**（VAD 先跑在固定数值归一后的帧上切句 → 人声结束后整段送 AudioProcessor 统一降噪+识别），`asr_partial` 通道保留但不再推送逐字增量（推送粒度改为整句 `final_text` 单次）。事件通道、事件类型与字段定义**完全不变**，前端消费方式零改动。详见 §2.9。
+> **REQ-2.9（已实现）落地说明**：实时识别引擎已切换为**非流式整句识别**（VAD 先跑在固定数值归一后的帧上切句 → 人声结束后整段送 AudioProcessor 统一降噪+识别），`asr_partial` 通道保留但不再推送逐字增量（推送粒度改为整句 `final_text` 单次）。事件通道、事件类型与字段定义**完全不变**，前端消费方式零改动。详见 §2.9。
 
 > **目标架构变更**：实时路径与文件路径的标准化/降噪/ASR/标点统一封装为 **AudioProcessor** 组件，全系统只有一个音频处理实例。**VAD 先跑在固定数值归一后的帧上**（SileroVAD 自身噪声鲁棒，无需先降噪；不做自适应音量归一，保持响度稳定），人声结束后的整段音频由 AudioProcessor 统一做标准化 + OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复。两条路径的预处理链（实时：VAD 检测 + 整段缓冲；文件：仅增强链路 BPF+MEDFILT 可选）由 **AudioRouter** 根据输入来源和参数分派。详见技术设计文档 §3.6/§3.8。
 
 唤醒词触发后，系统进入「录音转写」状态：
 
-> **以下正文描述目标架构行为（REQ-2.9，规划中）；现行实现为能量检测判停 + Zipformer 流式识别（见上文状态行）。**
+> **以下正文描述已落地的目标架构行为（REQ-2.9，已实现；现行实现即此行为，见上文状态行）。**
 
 - 将唤醒前 3 秒的缓冲音频 + 唤醒后的持续音频，经 **VAD 帧级检测（跑在固定数值归一后的帧上）** 缓冲整段后，一并送入统一 **AudioProcessor**（OfflineSpeechDenoiser 降噪 + `OfflineRecognizer.from_paraformer` 识别 + 标点恢复），不做逐帧流式解码；
 - **VAD 先跑、降噪后做**：麦克风音频帧不经过逐帧降噪，直接由 VAD 检测人声（SileroVAD 自身噪声鲁棒，输入做固定 int16→float32 数值归一、不做自适应音量归一）；VAD 判定人声结束后，整段缓冲音频一次性送入 AudioProcessor 做整段降噪，降噪对用户透明；
@@ -148,12 +148,12 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 ### 2.3 录音文件转文字（Web 上传）【已实现】
 
-<!-- wiki-meta: id=REQ-2.3 | status=implemented | source=web/server.py(POST /api/transcribe),asr/engine.py(transcribe_bytes),asr/preprocess.py | links=AC-2.3.1 -->
+<!-- wiki-meta: id=REQ-2.3 | status=implemented | source=web/server.py(POST /api/transcribe),asr/processor.py(transcribe_bytes),asr/preprocess.py | links=AC-2.3.1 -->
 <!-- 使用场景：用户在Web后台上传录音文件(MP3/WAV)，得到文字稿。 -->
 <!-- 行为边界：仅MP3/WAV(miniaudio解码)；单文件≤25MB；同一时刻单任务；不与麦克风唤醒互相阻塞。 -->
 <!-- 校验顺序：先查格式(扩展名/content-type)→再查大小→再解码，避免先读大文件才报错。 -->
 
-> 状态：已实现。`asr/engine.py` 提供 `transcribe_bytes()`，`POST /api/transcribe` 已落地，错误码 415/413/400/422/503 严格对齐下方契约。
+> 状态：已实现。`asr/processor.py` 提供 `transcribe_bytes()`，`POST /api/transcribe` 已落地，错误码 415/413/400/422/503 严格对齐下方契约。
 
 **用户能做什么：**
 
@@ -271,30 +271,30 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 **关键产品规则：**
 
-> **目标架构变更**：本节产品规则描述的是**目标架构（REQ-2.9，规划中）**行为——判停与回落由 **VAD 帧级语音活动检测**驱动（现行为轻量能量检测，未引入 VAD 模型）、聆听绝对超时兜底为 **15 秒**（现行 30 秒）、冷却期**回落时重新武装**（现行方案 A，目标方案 B）。现行实现差异见技术设计文档 §7 与上文「REQ-2.9 变更预告」。
+> **目标架构（已实现）说明**：本节产品规则描述的是**已落地的目标架构（REQ-2.9，已实现）**行为——判停与回落由 **VAD 帧级语音活动检测**驱动（已实现）、聆听绝对超时兜底为 **15 秒**（已收紧）、冷却期**回落时重新武装**（已实现方案 B）。详见技术设计文档 §7 与上文「REQ-2.9 落地说明」。
 
 - **「聆听中」最短展示 0.8 秒**：即使唤醒后立刻无声音（误触发），指示灯也至少亮 0.8 秒再回落，避免「鬼影闪烁」让用户不信任状态。该值为代码固定常量，不暴露配置。
 - **静音回落阈值（可配置，默认 2 秒）**：VAD 连续检测到 2 秒静音即回落「监听中」。可在 Web 管理后台「设置」页面调整（0.5-5 秒），值越小回落越快，但易误截断。
 - **人声判定用 VAD 模型**：引入帧级语音活动检测模型替代原有轻量能量检测，确保嘈杂环境下判停准确（技术实现细节见技术设计文档）。
-- **冷却期与静音回落的关系（目标架构变更：回落时重新武装，规划中）**：冷却期的作用域是**回落后防重复**——回落 idle 时重置冷却起点（冷却从回落时刻起算 3s，期间忽略唤醒命中，3s 后可再唤醒）。**聆听中不被打断由「仅 idle 状态响应唤醒命中」保证**，与冷却期无关。现行代码为方案 A（不重置冷却起点，长指令回落后防重复失效），目标架构修正为方案 B（回落时 reset_cooldown）。
+- **冷却期与静音回落的关系（目标架构方案 B，已实现）**：冷却期的作用域是**回落后防重复**——回落 idle 时重置冷却起点（冷却从回落时刻起算 3s，期间忽略唤醒命中，3s 后可再唤醒）。**聆听中不被打断由「仅 idle 状态响应唤醒命中」保证**，与冷却期无关。已实现方案 B（回落时 reset_cooldown，`main.py _fallback_to_idle`）。
 - **聆听绝对超时兜底（可配置，默认 15 秒）**：无论是否有声，`listening` 状态超过 15 秒强制回落 `idle`，防止**唤醒后背景持续人声（如电视、收音机、旁人交谈）被 VAD 视为语音活动**，导致状态机永不回落。VAD 只判定"有没有人声"，不区分"是否是用户的声音"（说话人分离超出本系统范围），故需要此兜底。可在 Web 管理后台「设置」页面调整（5-60 秒）。
 - **KWS 冷却期（可配置，默认 3 秒）**：唤醒后冷却期内忽略后续唤醒词命中，避免连续误触发。可在 Web 管理后台「设置」页面调整（0-10 秒），0 秒表示不启用冷却期。
 - **唤醒前缓冲时长（可配置，默认 3 秒）**：唤醒后取前 N 秒缓冲音频一并送入 ASR，为识别开头补字。可在 Web 管理后台「设置」页面调整（1-10 秒）。
 - 状态变化通过 `/api/status` 的 `listen_state` 字段（见 §3.1）与 IPC `state_changed` 事件（见 §3.2）对外暴露，Web 管理后台与外部 UI 进程共用同一份数据。
 
-> **设置页实现状态（2026-08 对齐）**：聆听超时 / 静音回落 / 冷却期 / 缓冲时长四项**当前仅 `config.yaml` 可配**（main.py 仍用代码常量，设置页滑块未实现）；「可在 Web 设置页调整」为产品目标，接线为规划中（技术设计 §7 P1：main.py 常量迁移 + 前端 4 个滑块）。
+> **设置页实现状态（2026-08 对齐）**：聆听超时 / 静音回落 / 冷却期 / 缓冲时长四项**当前仅 `config.yaml` 可配**（main.py 已配置化读取，任务 8；设置页滑块未实现）；「可在 Web 设置页调整」为产品目标，接线为规划中（技术设计 §7 P1：前端 4 个滑块）。
 
 **用户感知示例：** 管理后台顶部状态灯：灰色「监听中」→ 命中后变绿色「聆听中」→ 用户说完静音 2 秒后回到灰色「监听中」。
 
 ---
 
-### 2.7 高噪声广播录音（FM / 中波 AM）增强转写【新增，规划中】
+### 2.7 高噪声广播录音（FM / 中波 AM）增强转写【新增，已实现】
 
-<!-- wiki-meta: id=REQ-2.7 | status=planned | links=AC-2.7.1,AC-2.7.2 -->
+<!-- wiki-meta: id=REQ-2.7 | status=implemented | source=asr/processor.py,asr/router.py,asr/preprocess.py,web/server.py | links=AC-2.7.1,AC-2.7.2 -->
 <!-- 使用场景：用户通过硬件设备录制调频广播（如90.8MHz）或中波 AM 广播（解调后的音频输出），噪声很大，在Web后台上传录音文件进行转写。 -->
 <!-- 行为边界：增强链路在文件转写路径可用，实时路径共用同一非流式引擎；支持 auto/enhanced 模式；模型选择对外暴露 model 参数。 -->
 
-> 状态：新增需求，规划中，尚未实现。本节定义产品行为与外部契约，内部实现方案见技术设计文档。
+> 状态：已实现（代码完成：AudioProcessor + AudioRouter + model 参数 + model_applied 回显；**待目标机装模型后完成转写实测**）。本节定义产品行为与外部契约，内部实现方案见技术设计文档。
 
 **解决的问题：** 现有 §2.3 录音文件转写对调频（FM）/ 中波（AM）广播等高噪声录音效果不足，噪声压制能力弱，导致 ASR 识别率大幅下降。需要更强的增强链路。
 
@@ -348,13 +348,13 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 ---
 
-### 2.8 预处理增强级（带通滤波 + 脉冲抑制）【新增，规划中】
+### 2.8 预处理增强级（带通滤波 + 脉冲抑制）【新增，已实现】
 
-<!-- wiki-meta: id=REQ-2.8 | status=planned | links=REQ-2.7 -->
+<!-- wiki-meta: id=REQ-2.8 | status=implemented | source=asr/preprocess.py,asr/processor.py | links=REQ-2.7 -->
 <!-- 使用场景：广播录音（FM / 中波 AM）等包含带外噪声和脉冲爆音的场景，需在基础降噪后额外处理。 -->
 <!-- 行为边界：仅作用于文件转写增强链路；默认关，仅 enhanced/auto 高噪声时启用；依赖缺失时降级跳过。 -->
 
-> 状态：新增需求，规划中，尚未实现。本节定义增强预处理的行为与启用条件，具体实现见技术设计文档。
+> 状态：已实现（代码完成：`asr/preprocess.py` 的 BPF+MEDFILT，由 AudioProcessor `transcribe(enhanced=True)` 内部调用；**待目标机装模型后完成转写实测**）。本节定义增强预处理的行为与启用条件，具体实现见技术设计文档。
 
 **解决的问题：** 标准链路（标准化+GTCRN+Paraformer）对广播录音（FM / 中波 AM）中的带外噪声（<300Hz 或 >3.4kHz）和脉冲噪声（噼啪声/爆音）压制不足，需要额外两级处理。
 
@@ -387,13 +387,13 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 ---
 
-### 2.9 实时链路降噪与非流式整句识别【新增，规划中】
+### 2.9 实时链路降噪与非流式整句识别【新增，已实现】
 
-<!-- wiki-meta: id=REQ-2.9 | status=planned | links=AC-2.9.1,AC-2.9.2 -->
+<!-- wiki-meta: id=REQ-2.9 | status=implemented | source=vad/__init__.py,asr/processor.py,asr/router.py,main.py | links=AC-2.9.1,AC-2.9.2 -->
 <!-- 使用场景：麦克风环境嘈杂或设备质量较差时，实时转写识别率下降，需降噪处理；本项目为 demo 场景，最终识别结果发给其他系统，无需逐字展示。 -->
 <!-- 行为边界：作用于实时链路（§2.1 唤醒 + §2.2 实时转写 + §2.6 状态回落）；不改变既有对外契约（HTTP/IPC 字段与错误码保持不变）。 -->
 
-> 状态：新增需求，规划中，尚未实现。本节定义产品行为与外部可观测指标，内部实现方案见技术设计文档。
+> 状态：已实现（代码完成：VAD 判停 + Paraformer 非流式整句识别 + AudioProcessor 统一降噪；**待目标机装模型后完成 CER/转写实测**）。本节定义产品行为与外部可观测指标，内部实现方案见技术设计文档。
 
 **解决的问题：** 现有实时链路在嘈杂环境或麦克风质量较差时，存在以下问题：
 
@@ -692,11 +692,11 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 自定义中文唤醒词（文本配置）；
 - 录音文件 Web 上传转文字；
 - 唤醒后实时语音转文字；
-- **AudioProcessor 统一音频处理器**（规划中）：封装输入标准化 + GTCRN 降噪 + Paraformer 非流式识别 + 标点恢复，实时与文件转写共用同一实例、同一套代码；
-- **AudioRouter 预处理策略路由**（规划中）：根据输入来源（mic/file）和 `model` 参数（auto/standard/enhanced）决定是否启用增强链路，最终汇聚到 AudioProcessor；
-- **高噪声广播录音增强转写（§2.7，新增，规划中）**：AudioProcessor 增强链路（标准化 + GTCRN 降噪 + 带通滤波 + 脉冲抑制 + Paraformer ASR），适用于 FM / 中波 AM 广播录音；
-- **预处理增强级（带通滤波 + 脉冲抑制）（§2.8，新增，规划中）**：在 GTCRN 降噪后新增带通滤波和脉冲抑制，为增强链路提供广播专项处理（FM / 中波 AM）；
-- **实时链路降噪与非流式整句识别（§2.9，新增，规划中）**：VAD 先跑在固定数值归一后的帧上切句 + AudioProcessor 统一标准化/降噪/识别（OfflineSpeechDenoiser + Paraformer 非流式 ASR）。
+- **AudioProcessor 统一音频处理器**（已实现，`asr/processor.py`）：封装输入标准化 + GTCRN 降噪 + Paraformer 非流式识别 + 标点恢复，实时与文件转写共用同一实例、同一套代码；
+- **AudioRouter 预处理策略路由**（已实现，`asr/router.py`）：根据输入来源（mic/file）和 `model` 参数（auto/standard/enhanced）决定是否启用增强链路，最终汇聚到 AudioProcessor；
+- **高噪声广播录音增强转写（§2.7，新增，已实现）**：AudioProcessor 增强链路（标准化 + GTCRN 降噪 + 带通滤波 + 脉冲抑制 + Paraformer ASR），适用于 FM / 中波 AM 广播录音；
+- **预处理增强级（带通滤波 + 脉冲抑制）（§2.8，新增，已实现）**：在 GTCRN 降噪后新增带通滤波和脉冲抑制，为增强链路提供广播专项处理（FM / 中波 AM）；
+- **实时链路降噪与非流式整句识别（§2.9，新增，已实现）**：VAD 先跑在固定数值归一后的帧上切句 + AudioProcessor 统一标准化/降噪/识别（OfflineSpeechDenoiser + Paraformer 非流式 ASR）。
 
 **不在范围（已决策移除）：**
 
@@ -714,13 +714,13 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | 中文唤醒词检测（sherpa-onnx） | §2.1 | ✅ 已实现 |
 | 文本增删唤醒词（Web/WebSocket） | §2.4、§3.1 | ✅ 已实现 |
 | 唤醒事件 IPC 广播 | §2.5、§3.2 | ✅ 已实现 |
-| 录音文件转文字（Web 上传） | §2.3、§3.1 | ✅ 已实现（`asr/engine.py` + `POST /api/transcribe`） |
-| 唤醒后实时转文字 | §2.2、§3.1、§3.2 | 🚧 待改造（REQ-2.9 改为 VAD+Paraformer 非流式） |
+| 录音文件转文字（Web 上传） | §2.3、§3.1 | ✅ 已实现（`asr/processor.py` + `POST /api/transcribe`） |
+| 唤醒后实时转文字 | §2.2、§3.1、§3.2 | ✅ 已实现（REQ-2.9 落地：VAD 判停 + Paraformer 非流式整句识别） |
 | 监听状态指示（聆听中三态） | §2.6、§3.1、§3.2 | ✅ 已实现（`_listen_state` + `state_changed` + `listen_state`） |
 | 配置精简（阈值/分数固化为代码常量） | 技术设计 §5 | ✅ 已实现（config.yaml 仅 5 行，threshold/score 已移除） |
-| 高噪声广播录音增强转写（GTCRN+带通+脉冲抑制+Paraformer，FM / 中波 AM） | §2.7、§3.1 | 🚧 规划中 |
-| 预处理增强级（带通滤波+脉冲抑制） | §2.8 | 🚧 规划中 |
-| 实时链路降噪与非流式整句识别（VAD 先跑 + AudioProcessor 统一降噪识别） | §2.9 | 🚧 规划中（新增需求，尚未实现） |
+| 高噪声广播录音增强转写（GTCRN+带通+脉冲抑制+Paraformer，FM / 中波 AM） | §2.7、§3.1 | ✅ 已实现（`asr/processor.py` + `asr/router.py` + `model` 参数；实测待目标机装模型） |
+| 预处理增强级（带通滤波+脉冲抑制） | §2.8 | ✅ 已实现（`asr/preprocess.py` enhanced_preprocess，AudioProcessor 内部调用；实测待目标机） |
+| 实时链路降噪与非流式整句识别（VAD 先跑 + AudioProcessor 统一降噪识别） | §2.9 | ✅ 已实现（`vad/` + `asr/processor.py` + 15s 超时 + 回落冷却方案 B；CER/转写实测待目标机装模型） |
 
 ---
 
@@ -754,7 +754,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 本验收点仅覆盖 REQ-2.2 实时转写呈现，不涉及 REQ-2.3 文件上传转写。
 
 ### AC-2.3.1 录音文件转写【已实现】
-<!-- wiki-meta: id=AC-2.3.1 | status=implemented | source=web/server.py(POST /api/transcribe),asr/engine.py | links=REQ-2.3,TC-2.3.1 -->
+<!-- wiki-meta: id=AC-2.3.1 | status=implemented | source=web/server.py(POST /api/transcribe),asr/processor.py | links=REQ-2.3,TC-2.3.1 -->
 
 - `POST /api/transcribe` 接收 MP3/WAV，返回 `{text, duration, segments, preprocess_applied}`；
 - 非 MP3/WAV 格式（按扩展名 / `content-type` 判定）返回 `415`，且不尝试解码；
@@ -783,8 +783,8 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 - `/api/status` 含 `listen_state` 字段（`idle`/`listening`）；状态变化广播 `state_changed` 事件。
 
-### AC-2.7.1 高噪声广播录音（FM / 中波 AM）增强转写链路【规划中】
-<!-- wiki-meta: id=AC-2.7.1 | status=planned | links=REQ-2.7 -->
+### AC-2.7.1 高噪声广播录音（FM / 中波 AM）增强转写链路【已实现（实测待目标机）】
+<!-- wiki-meta: id=AC-2.7.1 | status=implemented | source=web/server.py,asr/processor.py,asr/router.py | links=REQ-2.7 -->
 
 - `POST /api/transcribe` 接受 `model` 参数（`auto`/`enhanced`/`standard`），非法取值返回 `422`；
 - `model=standard` 时使用标准链路（AudioProcessor：标准化+GTCRN+Paraformer），`preprocess_applied` 返回 `l0`，`model_applied` 返回 `standard`；
@@ -793,22 +793,22 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 响应体含 `model_applied` 字段（`standard`/`enhanced`），回显实际生效的识别链路；
 - 增强链路依赖缺失时（scipy 不可用）降级回标准链路（标准化+GTCRN+Paraformer），不阻塞主流程，仅打 `warning` 日志。
 
-### AC-2.7.2 增强链路结果可观测【规划中】
-<!-- wiki-meta: id=AC-2.7.2 | status=planned | links=REQ-2.7 -->
+### AC-2.7.2 增强链路结果可观测【已实现（实测待目标机）】
+<!-- wiki-meta: id=AC-2.7.2 | status=implemented | source=web/frontend/src/components/TranscribeCard.vue,web/server.py | links=REQ-2.7 -->
 
 - 同一份高噪声录音文件，使用 `model=standard` 和 `model=enhanced` 分别转写，增强链路应产出明显更优的识别效果（文字准确率显著高于标准链路）；
 - 增强链路的转写延迟可高于标准链路（因含语音增强+鲁棒 ASR 推理），但不应出现超时崩溃；
 - 前端上传页面提供 `model` 参数下拉选项（`auto`/`enhanced`/`standard`），用户可切换后重新转写，对比效果。
 
-### AC-2.9.1 实时降噪与非流式识别【规划中】
-<!-- wiki-meta: id=AC-2.9.1 | status=planned | links=REQ-2.9,REQ-2.1,REQ-2.2 -->
+### AC-2.9.1 实时降噪与非流式识别【已实现（CER 实测待目标机，评测见技术设计 §3.6.6 / tests/test_cer_eval.py）】
+<!-- wiki-meta: id=AC-2.9.1 | status=implemented | source=vad/__init__.py,asr/processor.py,main.py | links=REQ-2.9,REQ-2.1,REQ-2.2 -->
 
 - 嘈杂环境（约 85dB 稳态噪声）下，开启降噪后实时转写识别字错率（CER）较未降噪时下降 ≥30%（测试集与评测方法见技术设计文档）；
 - 唤醒后保持安静（不说话），最终识别结果为空文本且不包含噪声转写出的垃圾字符；
 - 任一新增依赖缺失时（降噪/VAD/非流式识别模型不可用），实时转写主流程不中断，仅降级并打 `warning` 日志；降级后 AudioProcessor 跳过降噪仅做标准化+Paraformer 识别（标准链路）。
 
-### AC-2.9.2 说话结束判定准确性【规划中】
-<!-- wiki-meta: id=AC-2.9.2 | status=planned | links=REQ-2.9,REQ-2.6 -->
+### AC-2.9.2 说话结束判定准确性【已实现（实测待目标机）】
+<!-- wiki-meta: id=AC-2.9.2 | status=implemented | source=main.py,vad/__init__.py | links=REQ-2.9,REQ-2.6 -->
 
 - 用户停止说话后 ≤2 秒内（含整句识别耗时）完成判停并广播 `final_text`；
 - 约 85dB 非平稳噪声下，用户说话中途被截断（判停早于用户说完）的比例 <5%；

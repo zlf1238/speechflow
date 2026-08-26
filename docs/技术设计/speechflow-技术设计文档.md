@@ -58,6 +58,8 @@ created: 2026-07-12
 | `wakeword/calibrator.py` | sherpa-onnx 方案不再需要校准 |
 | `audio/vad.py` | 改用 sherpa-onnx 内置 Endpoint 检测 |
 | `forwarder/` | 不再转发给下游 ASR 服务 |
+| `asr/engine.py` | Zipformer 流式引擎 + noisereduce 降噪，被 AudioProcessor（Paraformer 非流式 + GTCRN）取代，已删除（任务 12） |
+| `asr/offline.py` | OfflineASR 中间层，web/server.py 直接注入 AudioProcessor，已删除（任务 10） |
 
 ---
 
@@ -468,10 +470,10 @@ stateDiagram-v2
 - 返回**对象包裹数组**（非裸数组）：`{"wake_words": [{name, active}]}`。
 - 数据来自 `_wakewords_for_api()` 读取 `wakewords_state.json`（权威状态文件），支持 `active` 启停状态。
 
-#### POST /api/transcribe（已实现；REQ-2.7 扩展规划中）
+#### POST /api/transcribe（已实现；REQ-2.7 扩展已实现）
 
 **入口与注入：**
-- 注入识别引擎（`__init__` 参数）。**已实现**：注入 `OfflineASR`（`asr/offline.py`）；**目标架构（规划中）**：注入对象改为 `AudioProcessor`（删除 `asr/offline.py` 中间层，AudioProcessor 本身就是统一识别入口）。
+- 注入识别引擎（`__init__` 参数）。**已实现**：注入 `AudioProcessor`（`asr/processor.py`，任务 10 已删除 `asr/offline.py` 中间层，AudioProcessor 本身就是统一识别入口）。
 - `audio_processor=None`（识别引擎未就绪，模型加载失败）→ **503**。
 
 **校验顺序（固定，避免先读大文件才报错）：**
@@ -706,7 +708,7 @@ result = recognizer.get_result(stream)  # str 或 result.text（按版本）
 
 #### 3.6.5 文件保存策略（默认即弃 + keep 显式落盘）【已实现】
 
-> **代码位置**：当前实现位于 `asr/engine.py`（`save_upload` / `init_uploads_cleanup` / `UPLOADS_DIR` 常量）；目标架构提取到 `asr/uploads.py`（`asr/engine.py` 待删除，见 §7 进度）。
+> **代码位置**：已实现于 `asr/uploads.py`（`save_upload` / `init_uploads_cleanup` / `UPLOADS_DIR` 常量，自原 `asr/engine.py` 迁移，任务 1；`asr/engine.py` 已删除，任务 12）。
 
 - 落盘函数 `save_upload(raw: bytes, source: str, original_name: str) → Optional[path]`：写入 `uploads/<yyyy-mm-dd>/<source>_<timestamp>_<原文件名>`（`<yyyy-mm-dd>` 取当前日期；`source` 为请求中的 `web`/`service`）。保存的是**转写前的原始 `raw`**，保证可复跑。
 - `keep=false`（默认）不写盘，临时文件转写结束即清理；`keep=true` 仅影响"是否保存原始文件"，不改变 ASR 与预处理行为。
@@ -718,7 +720,7 @@ result = recognizer.get_result(stream)  # str 或 result.text（按版本）
 
 #### 3.6.6 AC-2.9.1 降噪效果评测方法（CER 对比）
 
-> 需求 AC-2.9.1 要求"约 85dB 稳态噪声下，降噪后实时转写 CER 较未降噪下降 ≥30%"，并指明评测方法见本文档。本小节定义可执行评测流程（P0 AudioProcessor 完成后在 `tests/` 实现，模型缺失时 skip）。
+> 需求 AC-2.9.1 要求"约 85dB 稳态噪声下，降噪后实时转写 CER 较未降噪下降 ≥30%"，并指明评测方法见本文档。本小节定义可执行评测流程（**评测实现见 `tests/test_cer_eval.py`**，模型缺失时整体 skip，目标机装模型后自动启用）。
 
 **测试集：**
 - 干净语音：`models/paraformer-zh/test_wavs/`（sherpa-onnx 官方模型包自带中文测试音频）；
@@ -1046,12 +1048,12 @@ sherpa:
     snr_analysis_enabled: true                           # 是否启用 SNR 自动分析
 ```
 
-> **配置键迁移（实现必读）**：现行 `sherpa.asr.streaming_model_dir`（Zipformer 流式引擎使用，main.py `_init_asr` 读取）随引擎替换**废弃**，替换为 `sherpa.asr.model_dir`——`config.yaml` 模板与 `utils/config.py` 的 `DEFAULT_CONFIG` 需同步迁移。
+> **配置键迁移（实现必读，已完成）**：现行 `sherpa.asr.streaming_model_dir`（Zipformer 流式引擎使用，main.py `_init_asr` 读取）随引擎替换**废弃**，替换为 `sherpa.asr.model_dir`——`config.yaml` 模板与 `utils/config.py` 的 `DEFAULT_CONFIG` 已同步迁移（任务 6）。
 >
 > **配置处置补充（2026-08 对齐）**：
-> - `sherpa.endpoint`（流式端点检测）随 Zipformer 引擎废弃——`asr/engine.py` 删除时同步移除 config.yaml 与 DEFAULT_CONFIG 中该段（Paraformer 非流式无端点概念，见 §3.6.4）；
+> - `sherpa.endpoint`（流式端点检测）随 Zipformer 引擎废弃——已随 `asr/engine.py` 删除（任务 12）同步移除 config.yaml 与 DEFAULT_CONFIG 中该段（Paraformer 非流式无端点概念，见 §3.6.4）；
 > - `sherpa.asr.realtime_denoise` 为孤儿键（无任何代码消费），已从 config.yaml 移除；
-> - `DEFAULT_CONFIG` 已与 config.yaml 对齐目标键（`model_dir`/`denoiser_model`/`vad_model`/`silence_fallback_seconds`/`max_listening_seconds`），main.py 读取键迁移见 §7 P0。
+> - `DEFAULT_CONFIG` 已与 config.yaml 对齐目标键（`model_dir`/`denoiser_model`/`vad_model`/`silence_fallback_seconds`/`max_listening_seconds`），main.py 读取键迁移已完成（任务 6/8）。
 
 **配置更新安全（FIX-01）**：`POST /api/config` 采用**白名单 deep-merge**（`utils/config.py merge_config_update`），绝不整体替换——历史版本整体替换曾导致 `buffer` 等运行时键丢失、唤醒链路 KeyError 静默失效。具体接线：
 - `sensitivity`（UI 1-10）→ `_sensitivity_to_threshold()` 映射为 `wake_word.threshold`（1→0.50，10→0.10，线性），保存后立即调用 `WakeWordDetector.set_threshold()` 热更新（重建 spotter）；
@@ -1110,32 +1112,38 @@ models/
 | IPC 事件广播 | §3.4 | `utils/ipc.py` | 19530 广播；进程内订阅 |
 | Web 管理后台基础路由 | §3.5 | `web/server.py` | status/wakewords/toggle/ws/train |
 | 主循环两分支（检测→取缓冲→重置） | §4 | `main.py` | 含能量检测 VAD 和实时转写 |
-| 文件转写（Zipformer 流式引擎） | §3.6 | `asr/engine.py` + `asr/offline.py` | `transcribe_bytes()` 已落地 |
-| 预处理层（L0+L1 noisereduce，仅文件路径） | §3.7 | `asr/preprocess.py` | 当前实现：L0 基础归一 + noisereduce 降噪。目标架构：L0 并入 AudioProcessor 标准化，noisereduce 替换为 GTCRN，preprocess.py 仅保留 BPF+MEDFILT |
-| uploads/ 落盘 + 30 天清理任务 | §3.6 | `asr/engine.py` | 默认即弃；启动扫描 + 每日定时 |
-| POST /api/transcribe + 转写卡片 | §3.5 | `web/server.py` | 错误码对齐 400/413/415/422/503 |
+| 文件转写（Paraformer 非流式引擎） | §3.6 | `asr/processor.py` + `web/server.py` | `transcribe_bytes()` 已落地（原 `asr/engine.py` + `asr/offline.py` 已删除，任务 10/12） |
+| 预处理层（BPF+MEDFILT 增强级，仅文件路径） | §3.7 | `asr/preprocess.py` | 目标架构：L0 并入 AudioProcessor 标准化，noisereduce 替换为 GTCRN，preprocess.py 仅保留 BPF+MEDFILT（已落地，`enhanced_preprocess` 由 AudioProcessor `transcribe(enhanced=True)` 内部调用） |
+| uploads/ 落盘 + 30 天清理任务 | §3.6 | `asr/uploads.py` | 默认即弃；启动扫描 + 每日定时（自 `asr/engine.py` 迁移，任务 1） |
+| POST /api/transcribe + 转写卡片 | §3.5 | `web/server.py` | 错误码对齐 400/413/415/422/503；含 `model` 参数与 `model_applied` 回显 |
 | WS /ws/asr 实时桥接 | §3.5 | `web/server.py` | IPC 事件桥接为 WS 事件 |
-| 实时转写两状态机（冷却期目标方案 B） | §2.2 | `main.py` | 现行：不 reset 冷却起点（长指令回落后防重复失效）。目标：回落时 reset_cooldown（作用域=回落后防重复）；聆听中防打断靠 idle gate |
+| 实时转写两状态机（冷却期目标方案 B） | §2.2 | `main.py` | 已落地：回落时 reset_cooldown（作用域=回落后防重复）；聆听中防打断靠 idle gate |
 | 监听状态指示 listen_state + state_changed | §2.2、§2.6 | `main.py` | status 含 listen_state；广播 state_changed |
 | 配置深化（白名单 deep-merge） | §5 | `utils/config.py` | FIX-01/05/11 |
-| 状态机健壮性 | §2.2 | `main.py` | 自适应底噪基线 + 绝对超时 + 回落 reset KWS。**注意：当前代码超时为 30s（`MAX_LISTENING_SECONDS`），目标架构为 15s，改造时需修改** |
+| 状态机健壮性 | §2.2 | `main.py` | 自适应底噪基线 + 绝对超时 + 回落 reset KWS。**已按目标架构：超时收紧为 15s（`MAX_LISTENING_SECONDS`，任务 8），VAD 判停替代能量检测** |
 | 上传安全 | §3.5 | `web/server.py` | 流式计数 + 文件名消毒 + 日志脱敏 |
-| 并发安全 | §3.4 | `utils/ipc.py`、`asr/engine.py` | IPC 锁 + 全局锁归实例 + stream→recognizer 快照 |
+| 并发安全 | §3.4 | `utils/ipc.py`、`asr/processor.py` | IPC 锁 + 全局锁归实例 + AudioProcessor `_transcribe_lock` 串行（原 stream→recognizer 快照随 `asr/engine.py` 删除） |
+| AudioProcessor 统一封装 | §3.6 | `asr/processor.py` | 聚合 OfflineSpeechDenoiser(GTCRN) + Paraformer(OfflineRecognizer) + OfflinePunctuation，对外暴露 `transcribe(pcm, sr, enhanced, normalize)`；替换 Zipformer 流式引擎与 noisereduce 降噪 |
+| AudioRouter 链路路由 | §3.8 | `asr/router.py` | 接收 source(mic/file) + model(auto/standard/enhanced)，SNR 分析选择链路，返回 enhanced/model_applied |
+| VAD 帧级语音活动检测 | §2.2、§2.6 | `vad/__init__.py`（VADDetector/create_vad） | sherpa-onnx `VadModel.create`（SileroVAD），替代 `_is_voice_frame()` 能量检测；VAD 直接处理固定数值归一（int16→float32）后的音频帧 |
+| 增强链路预处理（BPF→MEDFILT） | §3.7 | `asr/preprocess.py`（`enhanced_preprocess`） | BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt；scipy 缺失降级回标准链路 |
+| model 参数路由 + model_applied 响应字段 | §3.5、§3.8 | `web/server.py` + `asr/processor.py` | POST /api/transcribe 校验 model（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应回填 `model_applied` |
+| 4 项可配置参数（config.yaml 可配） | §5 | `utils/config.py` + `main.py` | 聆听超时/静音回落/冷却期/缓冲时长对应配置键（main.py 常量迁移完成；Web 设置页滑块未实现，仍为 config.yaml 配置） |
 
 ### 待实现（🚧 目标架构）
 
-按优先级从高到低排列：
+> **2026-08 状态：目标架构（REQ-2.7/2.8/2.9）已全部落地**，下表原待办项已转入上方「已实现」表（实现文件见各对应行）；此处保留原规划条目并标注落地文件，便于追溯。
 
 | 优先级 | 功能 | 设计条款 | 对应文件 | 实现参考 |
 |:-------|:-----|:---------|:---------|:---------|
-| P0 | **AudioProcessor 统一封装** | §3.6 | 新建 `asr/processor.py` | 聚合 OfflineSpeechDenoiser(GTCRN) + Paraformer(OfflineRecognizer) + OfflinePunctuation，对外暴露 `transcribe(pcm, sr, enhanced, normalize)` 统一接口。替换当前 `asr/engine.py` 中的 Zipformer 流式引擎和 noisereduce 降噪；删除 `asr/offline.py` 中间层（web/server.py 直接注入 AudioProcessor）；转写执行放后台线程（主循环不阻塞）。**同步迁移**：main.py `_init_asr` 读取键 `streaming_model_dir` → `model_dir`（§5）；模型下载用 `download_models.py`（已更新，含 paraformer/gtcrn/vad） |
-| P0 | **AudioRouter 链路路由** | §3.8 | 新建 `asr/router.py` | 接收 source(mic/file) + model(auto/standard/enhanced) 参数，返回预处理策略选择。内部含 SNR 分析模块 |
-| P0 | **VAD 帧级语音活动检测（VAD 先跑，跑在固定数值归一后的帧上）** | §2.2、§2.6 | `main.py` 主循环 + 新建 `vad/` | 用 `sherpa_onnx.VadModel.create`（模型选 SileroVAD 或 TenVAD，1.13.4 无 SileroVad 类）替代 `_is_voice_frame()` 能量检测。VAD 直接处理固定数值归一（int16→float32）后的音频帧，不需要先降噪；`is_speech()` 返回布尔。VAD 判停后整段缓冲送 AudioProcessor 统一降噪+识别。模型文件 `models/vad/silero_vad.onnx` |
-| P1 | **增强链路预处理（BPF→MEDFILT）** | §3.7 | 修改 `asr/preprocess.py` | 当前 L0+L1(noisereduce) 重构：L0 标准化并入 AudioProcessor（§3.6），preprocess.py 仅保留 BPF+MEDFILT 增强级。BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt |
-| P1 | **model 参数路由 + model_applied 响应字段** | §3.5、§3.8 | 修改 `web/server.py` + `asr/processor.py` | POST /api/transcribe 新增 `model` 参数校验（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应中回填 `model_applied`（standard/enhanced） |
-| P1 | **4 项可配置参数（Web 设置页）** | §5 | 修改 `main.py` + `web/server.py` + 前端 | 聆听超时/静音回落/冷却期/缓冲时长，对应 `wake_word.max_listening_seconds` 等配置键。**含 main.py 常量迁移**：`SILENCE_FALLBACK_SECONDS`/`MAX_LISTENING_SECONDS` 由代码常量改为读配置（现行 30s → 目标 15s 随之生效），前端 `Settings.vue` 补 4 个滑块 |
+| P0 | **AudioProcessor 统一封装** | §3.6 | ✅ 已实现：`asr/processor.py` | 聚合 OfflineSpeechDenoiser(GTCRN) + Paraformer(OfflineRecognizer) + OfflinePunctuation，对外暴露 `transcribe(pcm, sr, enhanced, normalize)` 统一接口。替换 `asr/engine.py`（Zipformer 流式引擎与 noisereduce 降噪，**已删除，任务 12**）与 `asr/offline.py` 中间层（**已删除，任务 10**，web/server.py 直接注入 AudioProcessor）；转写执行放后台线程（主循环不阻塞）。**同步迁移已完成**：main.py `_init_asr` 读取键 `model_dir`（§5）；download_models.py 含 paraformer/gtcrn/vad |
+| P0 | **AudioRouter 链路路由** | §3.8 | ✅ 已实现：`asr/router.py` | 接收 source(mic/file) + model(auto/standard/enhanced) 参数，返回预处理策略选择。内部含 SNR 分析模块 |
+| P0 | **VAD 帧级语音活动检测（VAD 先跑，跑在固定数值归一后的帧上）** | §2.2、§2.6 | ✅ 已实现：`vad/__init__.py`（VADDetector/create_vad）+ `main.py` | 用 `sherpa_onnx.VadModel.create`（SileroVAD）替代 `_is_voice_frame()` 能量检测。VAD 直接处理固定数值归一（int16→float32）后的音频帧；`is_speech()` 返回布尔。VAD 判停后整段缓冲送 AudioProcessor 统一降噪+识别。模型文件 `models/vad/silero_vad.onnx` |
+| P1 | **增强链路预处理（BPF→MEDFILT）** | §3.7 | ✅ 已实现：`asr/preprocess.py`（`enhanced_preprocess`） | L0 标准化并入 AudioProcessor（§3.6），preprocess.py 仅保留 BPF+MEDFILT 增强级。BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt；scipy 缺失时降级回标准链路 |
+| P1 | **model 参数路由 + model_applied 响应字段** | §3.5、§3.8 | ✅ 已实现：`web/server.py` + `asr/processor.py` | POST /api/transcribe 新增 `model` 参数校验（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应中回填 `model_applied`（standard/enhanced） |
+| P1 | **4 项可配置参数** | §5 | ✅ 已实现（config.yaml 可配）：`utils/config.py` + `main.py` | 聆听超时/静音回落/冷却期/缓冲时长对应 `wake_word.max_listening_seconds` 等配置键（main.py 已配置化读取，代码常量仅兜底）。**注**：前端 `Settings.vue` 4 个滑块未实现，仍以 config.yaml 配置为准 |
 | P2 | **组件关系图更新** | §2.1 | 本文档 | 保留目标架构图 vs 当前实现图的双图对照，当前实现图已更新完成 |
-| P2 | **热词热更新移除** | §3.3 | `wakeword/detector.py` | Paraformer 不使用热词，相关代码可移除 |
+| P2 | **热词热更新移除** | §3.3 | ✅ 已实现（任务 12 随 `asr/engine.py` 删除）：`asr/processor.py` 中无任何热词代码 | Paraformer 不使用热词，相关代码已移除（含 `reload_hotwords` stub） |
 
 ### 实现顺序建议
 

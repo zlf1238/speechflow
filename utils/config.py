@@ -54,9 +54,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # 设置页 sensitivity（1-10）映射写入，main.py 构造检测器时读取。
         "threshold": 0.25,
         "cooldown_seconds": 3,
-        # 目标架构键（与 config.yaml 对齐）：main.py 目前仍用代码常量
-        # （SILENCE_FALLBACK_SECONDS=2.0 / MAX_LISTENING_SECONDS=30.0），
-        # P1「4 项可配置参数」任务（技术设计 §7）迁移为读取本键。
+        # 目标架构键（与 config.yaml 对齐）：main.py 已配置化读取本键
+        # （_max_listening_seconds / _silence_fallback_seconds，任务 8），
+        # 代码常量仅作兜底默认值；MAX_LISTENING_SECONDS 已按目标收紧为 15.0。
         "silence_fallback_seconds": 2.0,
         "max_listening_seconds": 15.0,
     },

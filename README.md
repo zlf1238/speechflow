@@ -52,9 +52,9 @@
 | 功能 | 说明 |
 |:----|:------|
 | **自定义中文唤醒词** | 使用 sherpa-onnx KWS（中英双语 Zipformer，开放词表），文本配置唤醒词，无需录音训练 |
-| **实时语音转文字** | 唤醒后自动开启流式 ASR，sherpa-onnx 内置 Endpoint 检测说话结束 |
-| **录音文件转文字** | Web 界面上传 WAV 文件，返回文字结果 |
-| **内置 Endpoint 检测** | 替代传统 VAD，零额外开销，说话结束自动停止 |
+| **实时语音转文字** | 唤醒后 VAD 判停 + Paraformer 非流式整句识别（AudioProcessor 统一降噪），说话结束自动出整句结果 |
+| **录音文件转文字** | Web 界面上传 WAV/MP3 文件，返回文字结果 |
+| **Silero VAD 判停** | sherpa-onnx VadModel 帧级语音活动检测替代能量检测，嘈杂环境下判停更准 |
 | **输出自动加标点** | 基于 sherpa-onnx [CT-Transformer](docs/对外讲解/Transformer是什么.md) 标点恢复模型，为无标点的识别结果补回中文/英文标点（缺失时自动降级） |
 | **Web 管理后台** | 暗色主题管理界面，实时状态、唤醒词管理、文件上传转文字 |
 | **IPC 广播** | 通过本地 TCP socket 广播事件（供外部 UI 进程使用） |
@@ -152,7 +152,7 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 python download_models.py
 ```
 
-脚本自动完成：下载 KWS 唤醒词模型（~31MB）+ ASR 语音识别模型（~126MB）→ 解压到 `models\` 约定目录 → 创建默认唤醒词文件 `models\keywords.txt`（"你好助手"）→ 校验文件完整性。已存在的文件自动跳过，网络中断后重跑即可续传补齐。
+脚本自动完成：下载 KWS 唤醒词模型（~31MB）+ Paraformer 非流式 ASR 模型（~50MB）+ GTCRN 降噪模型 + Silero VAD 模型 → 解压/放置到 `models\` 约定目录 → 创建默认唤醒词文件 `models\keywords.txt`（"你好助手"）→ 校验文件完整性。已存在的文件自动跳过，网络中断后重跑即可续传补齐。
 
 > 脚本从 GitHub Releases 下载，国内网络慢或超时可重试几次；仍失败则用下面的手动方式。
 
@@ -170,10 +170,18 @@ copy \\wsl.localhost\Ubuntu\mnt\d\PycharmProjects\speechflow\models\* .\models\ 
 # 下载 sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2
 # 用 7-Zip 解压到 models\kws-zipformer-zh-en\
 
-# 下载 ASR 模型（zipformer-large，~160MB）
+# 下载 ASR 模型（Paraformer 非流式 int8，~50MB）
 # 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/
-# 下载 sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30.tar.bz2
-# 用 7-Zip 解压到 models\asr-zipformer-zh-int8\
+# 下载 sherpa-onnx-paraformer-zh-int8-2025-10-07.tar.bz2
+# 用 7-Zip 解压到 models\paraformer-zh\
+
+# 下载 GTCRN 降噪模型（~1-5MB，可选但推荐）
+# 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/
+# 下载 gtcrn_simple.onnx，放到 models\denoiser-gtcrn\model.onnx
+
+# 下载 Silero VAD 模型（~2MB，可选但推荐）
+# 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/
+# 下载 silero_vad.onnx，放到 models\vad\silero_vad.onnx
 ```
 
 **标点恢复模型（~280MB，可选但推荐）——脚本不包含，需手动：**
@@ -194,11 +202,13 @@ models\
 │   ├── decoder-....onnx
 │   ├── joiner-...int8.onnx
 │   └── tokens.txt
-├── asr-zipformer-zh-int8\   # ASR 语音识别模型
-│   ├── encoder.int8.onnx
-│   ├── decoder.onnx
-│   ├── joiner.int8.onnx
+├── paraformer-zh\           # ASR 语音识别模型（Paraformer 非流式 int8）
+│   ├── model.int8.onnx
 │   └── tokens.txt
+├── denoiser-gtcrn\          # GTCRN 降噪模型（可选但推荐）
+│   └── model.onnx
+├── vad\                     # Silero VAD 模型（可选但推荐）
+│   └── silero_vad.onnx
 ├── punct-zh\                # 标点恢复模型（可选）
 │   └── model.onnx
 └── keywords.txt             # 唤醒词列表
@@ -271,17 +281,17 @@ sherpa:
   kws:
     model_dir: models/kws-zipformer-zh-en        # KWS 模型目录
     keywords_file: models/keywords.txt            # 唤醒词列表
-    keywords_threshold: 0.25                      # 检测阈值，越低越灵敏
-    keywords_score: 1.0                           # 关键词 boosting 分数
   asr:
-    streaming_model_dir: models/asr-zipformer-zh-int8  # ASR 模型目录
+    model_dir: models/paraformer-zh              # Paraformer 非流式 ASR 模型目录
+    denoiser_model: models/denoiser-gtcrn/model.onnx  # GTCRN 降噪模型（可选）
+    vad_model: models/vad/silero_vad.onnx        # Silero VAD 模型（可选）
     # 标点恢复模型 onnx 路径（可选）。缺省使用 models/punct-zh/model.onnx；
     # 文件不存在时自动降级为无标点输出，不影响识别。设为 null 即走默认路径。
     punctuation_model: null
-  endpoint:
-    rule1_min_trailing_silence: 2.4               # 连续静音判定结束（秒）
-    rule2_min_trailing_silence: 1.2               # 部分结果后静音判定（秒）
-    rule3_min_utterance_length: 300               # 强制结束时长（帧，≈3秒）
+  audio_router:
+    default_model: auto                          # 链路选择：auto/standard/enhanced
+    snr_threshold: 15                            # SNR 阈值（dB），低于此值自动走增强链路
+    snr_analysis_enabled: true                   # 是否启用 SNR 自动分析
 
 buffer:
   pre_trigger_seconds: 3                          # 唤醒前缓冲时长（秒）
@@ -302,7 +312,7 @@ ASR 模型本身是 Transducer，输出不含任何标点。speechflow 额外加
 | 输出场景 | 是否加标点 | 说明 |
 |:--------|:----------|:-----|
 | 文件转写 `/api/transcribe` | ✅ 是 | 整段结果在返回前统一加标点 |
-| 唤醒后一句话的 `final_text` | ✅ 是 | 一句话结束（Endpoint 触发）后的最终文本加标点 |
+| 唤醒后一句话的 `final_text` | ✅ 是 | VAD 判停后整句识别（AudioProcessor）的最终文本加标点 |
 | 实时逐字 `realtime_text` | ❌ 否 | 刻意保持裸文本，避免标点随打字过程反复跳变影响体验 |
 
 ### 降级策略（安全）
@@ -332,11 +342,15 @@ ASR 模型本身是 Transducer，输出不含任何标点。speechflow 额外加
 │   └── __init__.py
 │
 ├── asr/                       # 语音识别模块
-│   ├── engine.py              # ASR 核心引擎（OnlineRecognizer 流式 + 文件转写 + 标点恢复）
-│   ├── offline.py             # 文件转写薄封装（委托 ASREngine，供 web 注入）
-│   ├── preprocess.py          # 音频预处理层（L0/L1，仅作用于文件转写）
+│   ├── processor.py           # AudioProcessor 统一处理器（标准化+GTCRN降噪+Paraformer+标点）
+│   ├── router.py              # AudioRouter 链路路由（source+model → enhanced 决策 + SNR 分析）
+│   ├── uploads.py             # 上传文件落盘 + 30 天清理
+│   ├── preprocess.py          # 增强级预处理（BPF+MEDFILT，仅文件转写增强链路）
 │   ├── exceptions.py          # 异常定义（DecodeError 等）
 │   └── __init__.py
+│
+├── vad/                       # VAD 帧级语音活动检测（SileroVAD，判停驱动）
+│   └── __init__.py            # VADDetector / create_vad
 │
 ├── utils/
 │   ├── config.py              # 配置加载 + 保存
@@ -350,7 +364,9 @@ ASR 模型本身是 Transducer，输出不含任何标点。speechflow 额外加
 │
 └── models/                    # 模型文件目录
     ├── kws-zipformer-zh-en/   # KWS 模型（~3M 参数，~5MB）
-    ├── asr-zipformer-zh-int8/ # ASR 模型（zipformer-large，~1.56 亿参数，~160MB）
+    ├── paraformer-zh/         # ASR 模型（Paraformer 非流式 int8，~50MB）
+    ├── denoiser-gtcrn/        # GTCRN 降噪模型（可选，~1-5MB）
+    ├── vad/                   # Silero VAD 模型（可选，~2MB）
     ├── punct-zh/              # 标点恢复模型（可选，~280MB，仅 model.onnx）
     └── keywords.txt           # 唤醒词列表
 ```
@@ -361,10 +377,11 @@ ASR 模型本身是 Transducer，输出不含任何标点。speechflow 额外加
 |:----|:------|
 | 音频捕获 | sounddevice |
 | 唤醒词检测 | sherpa-onnx KeywordSpotter（Zipformer Transducer） |
-| 语音识别 | sherpa-onnx OnlineRecognizer（Zipformer Transducer int8） |
-| 端点检测 | sherpa-onnx 内置 Endpoint（替代 Silero VAD） |
+| 语音识别 | sherpa-onnx OfflineRecognizer（Paraformer 非流式 int8） |
+| 降噪 | sherpa-onnx OfflineSpeechDenoiser（GTCRN） |
+| 说话结束判定 | sherpa-onnx VadModel（SileroVAD，帧级语音活动检测） |
 | 标点恢复 | sherpa-onnx OfflinePunctuation（CT-Transformer 中英标点模型，可选） |
 | Web 框架 | FastAPI + uvicorn |
-| 前端 | 纯 HTML + CSS + JS（单页暗色主题） |
-| 实时通信 | WebSocket（唤醒词管理） |
+| 前端 | Vue 3（单页暗色主题，`web/frontend/`） |
+| 实时通信 | WebSocket（唤醒词管理 + 转写结果桥接） |
 | 进程守护 | NSSM（Windows 服务） |
