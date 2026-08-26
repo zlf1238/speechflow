@@ -12,8 +12,11 @@ def _make_listener(tmp_path, monkeypatch):
     """构造 WakeFlowListener，替换 VAD 与各模块为 stub"""
     monkeypatch.setattr(main_mod.WakeFlowListener, "_init_modules",
                         lambda self: None)
-    monkeypatch.setattr(main_mod.WakeFlowListener, "_init_asr",
-                        lambda self: None)
+    # 任务 10：_init_asr 已更名 _init_audio_processor；条件 patch 兼容 TDD 两阶段
+    # （实现前旧方法存在、实现后已删除，无条件 setattr 会 AttributeError）
+    if hasattr(main_mod.WakeFlowListener, "_init_asr"):
+        monkeypatch.setattr(main_mod.WakeFlowListener, "_init_asr",
+                            lambda self: None)
     monkeypatch.setattr(main_mod.WakeFlowListener, "_init_uploads_cleanup",
                         lambda self: None)
     listener = main_mod.WakeFlowListener()
@@ -97,3 +100,20 @@ def test_timeout_fallback_discards_buffer_no_submit(monkeypatch):
     assert listener._segment_buffer == []
     assert not submitted
     assert listener._listen_state == "idle"
+
+
+def test_init_audio_processor_sets_attributes(tmp_path, monkeypatch):
+    """_init_audio_processor 应设置 _audio_processor 与 _router"""
+    import main as main_mod
+    listener = _make_listener(None, monkeypatch)
+    # raising=False：__init__ 不定义 _web_server（start() 才设置），不存在时静默创建
+    monkeypatch.setattr(listener, "_web_server", None, raising=False)
+    # 用假对象（裁决 C：patch asr.processor/asr.router 模块——
+    #   _init_audio_processor 内是方法级 from-import，patch main 模块属性不生效）
+    class FakeAP: pass
+    class FakeRouter: pass
+    monkeypatch.setattr("asr.processor.AudioProcessor", lambda **kw: FakeAP())
+    monkeypatch.setattr("asr.router.AudioRouter", lambda **kw: FakeRouter())
+    listener._init_audio_processor()
+    assert isinstance(listener._audio_processor, FakeAP)
+    assert isinstance(listener._router, FakeRouter)

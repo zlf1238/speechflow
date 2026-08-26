@@ -1,11 +1,12 @@
 """ASR 语音识别模块
 
-提供文件转写（OfflineASR）和实时转写（StreamASR，预留）能力，
-基于 sherpa-onnx OnlineRecognizer，一份模型多场景共用。
+提供统一音频处理（AudioProcessor）与预处理策略路由（AudioRouter）能力，
+基于 sherpa-onnx OfflineRecognizer，实时与文件两条路径汇聚到 transcribe()。
 """
 
 from asr.engine import ASREngine
-from asr.offline import OfflineASR
+from asr.processor import AudioProcessor
+from asr.router import AudioRouter
 from asr.exceptions import DecodeError, PreprocessError
 
-__all__ = ["ASREngine", "OfflineASR", "DecodeError", "PreprocessError"]
+__all__ = ["ASREngine", "AudioProcessor", "AudioRouter", "DecodeError", "PreprocessError"]

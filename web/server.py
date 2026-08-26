@@ -20,7 +20,7 @@ WORDS_STATE_FILE = str(ROOT_DIR / "models" / "wakewords_state.json")
 
 # 全局引用，由 main.py 启动时设置
 _listener: Optional[Any] = None
-_asr: Optional[Any] = None  # OfflineASR 实例，由 main.py 注入
+_asr: Optional[Any] = None  # AudioProcessor 实例（transcribe_bytes 入口），由 main.py 注入
 
 # 合法音频格式扩展名 + content-type
 ALLOWED_EXTENSIONS = {".wav", ".mp3"}

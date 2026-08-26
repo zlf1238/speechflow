@@ -13,7 +13,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from asr.engine import ASREngine
 from main import WakeFlowListener
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -50,17 +49,10 @@ def _make_listener():
     l._last_error_type = None
     l._hotwords_pending = False
 
-    engine = ASREngine(
-        model_dir=str(ROOT / "models" / "asr-zipformer-zh-int8"),
-        endpoint_config={
-            "rule1_min_trailing_silence": 2.4,
-            "rule2_min_trailing_silence": 1.2,
-            "rule3_min_utterance_length": 300,
-        },
-    )
-    # 使用真实 Overlay（历史版本的裸 mock 缺 FIX-18 委托方法会导致跨层访问失败）
-    from asr.offline import OfflineASR
-    l._asr = OfflineASR(engine)
+    # 目标架构（任务 10）：删除 OfflineASR 中间层，直接注入 AudioProcessor；
+    # 用例主体仍为旧 stream 语义（模型缺失时在构造处失败，属既有环境问题）
+    from asr.processor import AudioProcessor
+    l._asr = AudioProcessor(model_dir=str(ROOT / "models" / "paraformer-zh"))
 
     # 捕获 IPC 广播
     l._broadcasts = []

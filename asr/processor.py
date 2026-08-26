@@ -72,8 +72,10 @@ class AudioProcessor:
     """统一音频处理器：标准化 → 降噪 → [增强] → ASR → 标点"""
 
     def __init__(self, model_dir: str, denoiser_model: Optional[str] = None,
-                 punct_model_path: Optional[str] = None):
+                 punct_model_path: Optional[str] = None,
+                 router: Optional = None):
         self._model_dir = model_dir
+        self._router = router  # 本任务仅存储；任务 11 transcribe_bytes 用它决策 enhanced
         # 降噪初始化失败一律降级为 None（transcribe 跳过降噪，不崩溃）
         try:
             self._denoiser = self._create_denoiser(denoiser_model)

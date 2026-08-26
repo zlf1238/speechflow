@@ -74,18 +74,12 @@ def dummy_listener():
 def app_with_asr(dummy_listener):
     """创建注入了 ASR 的 FastAPI 应用"""
     from web.server import WebServer
-    # 尝试创建真实的 ASR（模型可能不存在则跳过）
+    # 尝试创建真实的 AudioProcessor（任务 10：删除 OfflineASR 中间层，
+    # WebServer 直接注入 AudioProcessor；模型可能不存在则跳过）
     try:
-        from asr.engine import ASREngine
-        from asr.offline import OfflineASR
-        model_dir = str(ROOT / "models" / "asr-zipformer-zh-int8")
-        endpoint_config = {
-            "rule1_min_trailing_silence": 2.4,
-            "rule2_min_trailing_silence": 1.2,
-            "rule3_min_utterance_length": 300,
-        }
-        engine = ASREngine(model_dir=model_dir, endpoint_config=endpoint_config)
-        asr = OfflineASR(engine)
+        from asr.processor import AudioProcessor
+        model_dir = str(ROOT / "models" / "paraformer-zh")
+        asr = AudioProcessor(model_dir=model_dir)
     except Exception:
         asr = None  # 模型不可用时 asr=None，测试 503 场景
 

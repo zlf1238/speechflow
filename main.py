@@ -72,7 +72,6 @@ class WakeFlowListener:
         self._listen_state = "idle"           # idle / listening
         self._listening_start_time: Optional[float] = None  # 进入 listening 的时间戳
         self._silence_start_time: Optional[float] = None    # 静音开始的时间戳
-        self._asr_stream = None               # 实时转写 stream（listening 期间存在）
         self._noise_floor: Optional[float] = None  # 最近一次进入 listening 时估算的底噪基线
 
         # ── VAD 判停（裁决 A：读配置，默认取常量）──
@@ -113,7 +112,8 @@ class WakeFlowListener:
         self._capture: Optional[AudioCapture] = None
         self._detector: Optional[WakeWordDetector] = None
         self._ipc: Optional[IPCServer] = None
-        self._asr: Optional[Any] = None  # OfflineASR 实例
+        self._audio_processor: Optional[Any] = None  # AudioProcessor 实例
+        self._router: Optional[Any] = None           # AudioRouter 实例（预处理策略路由）
 
     def _find_free_port(self, base: int, max_tries: int = 20) -> int:
         """从 base 起探测空闲端口（被占用则顺延）；全部被占时返回 base 交由 Uvicorn 报错"""
@@ -133,8 +133,8 @@ class WakeFlowListener:
         logger.info("speechflow 启动中...")
         logger.info("=" * 50)
 
-        # ── 初始化 ASR 引擎（主流程保护：失败不崩程序）──
-        self._init_asr()
+        # ── 初始化 AudioProcessor + AudioRouter（主流程保护：失败不崩程序）──
+        self._init_audio_processor()
 
         # ── 初始化 uploads 清理任务 ──
         self._init_uploads_cleanup()
@@ -145,7 +145,7 @@ class WakeFlowListener:
             base_port = self.config.get("ipc", {}).get("port", 19530) + 1
             web_port = self._find_free_port(base_port)
             from web.server import WebServer
-            web_server = WebServer(self, asr=self._asr, ipc=self._ipc, port=web_port)
+            web_server = WebServer(self, asr=self._audio_processor, ipc=self._ipc, port=web_port)
             web_server.start()
             self._web_server = web_server
             logger.info("Web 管理后台: http://127.0.0.1:%d%s", web_port,
@@ -169,31 +169,33 @@ class WakeFlowListener:
         # 主循环
         self._main_loop()
 
-    def _init_asr(self):
-        """初始化 ASR 引擎（主流程保护：失败仅记日志，asr=None 不崩程序）"""
+    def _init_audio_processor(self):
+        """初始化 AudioProcessor + AudioRouter（替换原 _init_asr）"""
         try:
-            from asr.engine import ASREngine
-            from asr.offline import OfflineASR
-
+            from asr.processor import AudioProcessor
+            from asr.router import AudioRouter
             cfg_asr = self.config.get("sherpa", {}).get("asr", {})
-            model_dir = cfg_asr.get("streaming_model_dir", "models/asr-zipformer-zh-int8")
-            endpoint_config = self.config.get("sherpa", {}).get("endpoint", {})
-            # 标点模型路径：配置可选，缺省由 ASREngine 使用默认路径并自动降级
+            model_dir = cfg_asr.get("model_dir", "models/paraformer-zh")
+            denoiser_model = cfg_asr.get("denoiser_model")
             punct_model_path = cfg_asr.get("punctuation_model")
-            # 热词偏置分数：用于同音字纠错（如 小新 vs 小心），缺省 2.0
-            hotwords_score = float(cfg_asr.get("hotwords_score", 2.0))
-
-            engine = ASREngine(
-                model_dir=model_dir,
-                endpoint_config=endpoint_config,
-                punct_model_path=punct_model_path,
-                hotwords_score=hotwords_score,
+            ar = self.config.get("sherpa", {}).get("audio_router", {})
+            router = AudioRouter(
+                default_model=ar.get("default_model", "auto"),      # 裁决 B（加注落实）
+                snr_threshold=ar.get("snr_threshold", 15.0),
+                snr_analysis_enabled=ar.get("snr_analysis_enabled", True),
             )
-            self._asr = OfflineASR(engine)
-            logger.info("ASR 引擎初始化成功")
+            self._audio_processor = AudioProcessor(
+                model_dir=model_dir,
+                denoiser_model=denoiser_model,
+                punct_model_path=punct_model_path,
+                router=router,          # 传给 AP 供 transcribe_bytes 决策（任务 11 使用）
+            )
+            self._router = router
+            logger.info("AudioProcessor + AudioRouter 初始化成功")
         except Exception as e:
-            logger.warning("ASR 引擎初始化失败（7×24 主链路优先，唤醒检测不受影响）: %s", e)
-            self._asr = None
+            logger.warning("AudioProcessor 初始化失败（7×24 主链路优先）: %s", e)
+            self._audio_processor = None
+            self._router = AudioRouter()  # 路由仍可用，transcribe 时判 503
 
     def _init_uploads_cleanup(self):
         """初始化 uploads/ 清理任务：启动扫描 + 每日定时"""
@@ -288,7 +290,7 @@ class WakeFlowListener:
         仅置位标志，实际重建由主循环在空闲（idle 且未处理）时执行，
         避免在 Web 请求线程内执行秒级 ONNX 重建、也避免打断进行中的聆听。
         """
-        if self._asr is None:
+        if self._audio_processor is None:
             logger.info("ASR 未就绪，跳过热词热更新")
             return
         self._hotwords_pending = True
@@ -304,10 +306,10 @@ class WakeFlowListener:
         """
         if not self._hotwords_pending:
             return
-        if self._listen_state != "idle" or self._is_processing or self._asr is None:
+        if self._listen_state != "idle" or self._is_processing or self._audio_processor is None:
             return
         try:
-            ok = self._asr.reload_hotwords()
+            ok = self._audio_processor.reload_hotwords()
             if ok:
                 self._hotwords_pending = False
                 logger.info("热词热更新完成")
@@ -650,18 +652,8 @@ class WakeFlowListener:
                 logger.warning("缓冲音频不足 %.1f 秒 (%.1f 秒)，将仅转写后续语音",
                                min_pre_seconds, len(pre_audio) / self._sample_rate)
 
-            # 为实时转写创建独立的 ASR stream（与 Web 上传共用同一 recognizer 但不同 stream）
-            # 先预喂唤醒前缓冲音频，再进入主循环持续喂后续帧
-            if self._asr is not None:
-                try:
-                    self._asr_stream = self._asr.create_stream()
-                    if len(pre_audio) > 0:
-                        self._asr.feed_stream(self._asr_stream, pre_audio)
-                except Exception as e:
-                    logger.warning("创建 ASR stream 失败，本次不输出实时文字: %s", e)
-                    self._asr_stream = None
-
-            # 清理 KWS 缓冲区与检测器状态，准备下一次唤醒（不影响 ASR stream）
+            # 清理 KWS 缓冲区与检测器状态，准备下一次唤醒（目标架构非流式，
+            # 无 ASR stream 需要管理；整段缓冲在 _finalize_listening 提交后台转写）
             self._clear_buffer()
             self._detector.reset()
             # 方案 A：listening 期间暂停冷却期——不调用 reset_cooldown
