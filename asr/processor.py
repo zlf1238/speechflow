@@ -89,8 +89,12 @@ class AudioProcessor:
     def _create_recognizer(self):
         import sherpa_onnx
         model_dir = self._resolve_model_dir()
+        # 1.13.4 实证：from_paraformer 的 paraformer 参数接受模型文件路径（非 Config 对象）
+        model_file = model_dir / "model.int8.onnx"
+        if not model_file.exists():
+            model_file = model_dir / "model.onnx"
         return sherpa_onnx.OfflineRecognizer.from_paraformer(
-            paraformer=sherpa_onnx.OfflineParaformerModelConfig(model=str(model_dir)),
+            paraformer=str(model_file),
             tokens=str(model_dir / "tokens.txt"),
             num_threads=1,
             sample_rate=16000,
