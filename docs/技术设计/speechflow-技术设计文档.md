@@ -1130,7 +1130,7 @@ models/
 | VAD 帧级语音活动检测 | §2.2、§2.6 | `vad/__init__.py`（VADDetector/create_vad） | sherpa-onnx `VadModel.create`（SileroVAD），替代 `_is_voice_frame()` 能量检测；VAD 直接处理固定数值归一（int16→float32）后的音频帧 |
 | 增强链路预处理（BPF→MEDFILT） | §3.7 | `asr/preprocess.py`（`enhanced_preprocess`） | BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt；scipy 缺失降级回标准链路 |
 | model 参数路由 + model_applied 响应字段 | §3.5、§3.8 | `web/server.py` + `asr/processor.py` | POST /api/transcribe 校验 model（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应回填 `model_applied` |
-| 4 项可配置参数（config.yaml 可配） | §5 | `utils/config.py` + `main.py` | 聆听超时/静音回落/冷却期/缓冲时长对应配置键（main.py 常量迁移完成；Web 设置页滑块未实现，仍为 config.yaml 配置） |
+| 4 项可配置参数（Web 设置页滑块） | §5 | `utils/config.py` + `main.py` + `web/frontend/src/views/Settings.vue` | 聆听超时/静音回落/冷却期/缓冲时长；main.py 配置化读取，设置页 4 滑块保存写入 `wake_word.*`/`buffer.pre_trigger_seconds`（构建后生效） |
 
 ### 待实现（🚧 目标架构）
 
@@ -1143,7 +1143,7 @@ models/
 | P0 | **VAD 帧级语音活动检测（VAD 先跑，跑在固定数值归一后的帧上）** | §2.2、§2.6 | ✅ 已实现：`vad/__init__.py`（VADDetector/create_vad）+ `main.py` | 用 `sherpa_onnx.VadModel.create`（SileroVAD）替代 `_is_voice_frame()` 能量检测。VAD 直接处理固定数值归一（int16→float32）后的音频帧；`is_speech()` 返回布尔。VAD 判停后整段缓冲送 AudioProcessor 统一降噪+识别。模型文件 `models/vad/silero_vad.onnx` |
 | P1 | **增强链路预处理（BPF→MEDFILT）** | §3.7 | ✅ 已实现：`asr/preprocess.py`（`enhanced_preprocess`） | L0 标准化并入 AudioProcessor（§3.6），preprocess.py 仅保留 BPF+MEDFILT 增强级。BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt；scipy 缺失时降级回标准链路 |
 | P1 | **model 参数路由 + model_applied 响应字段** | §3.5、§3.8 | ✅ 已实现：`web/server.py` + `asr/processor.py` | POST /api/transcribe 新增 `model` 参数校验（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应中回填 `model_applied`（standard/enhanced） |
-| P1 | **4 项可配置参数** | §5 | ✅ 已实现（config.yaml 可配）：`utils/config.py` + `main.py` | 聆听超时/静音回落/冷却期/缓冲时长对应 `wake_word.max_listening_seconds` 等配置键（main.py 已配置化读取，代码常量仅兜底）。**注**：前端 `Settings.vue` 4 个滑块未实现，仍以 config.yaml 配置为准 |
+| P1 | **4 项可配置参数** | §5 | ✅ 已实现：`utils/config.py` + `main.py` + `web/frontend/src/views/Settings.vue` | 聆听超时/静音回落/冷却期/缓冲时长对应 `wake_word.max_listening_seconds` 等配置键；main.py 已配置化读取（代码常量仅兜底），**Web 设置页 4 个滑块已实现**（保存写入 `wake_word.*`/`buffer.pre_trigger_seconds`，白名单 deep-merge 生效，前端构建后可用） |
 | P2 | **组件关系图更新** | §2.1 | 本文档 | 保留目标架构图 vs 当前实现图的双图对照，当前实现图已更新完成 |
 | P2 | **热词热更新移除** | §3.3 | ✅ 已实现（任务 12 随 `asr/engine.py` 删除）：`asr/processor.py` 中无任何热词代码 | Paraformer 不使用热词，相关代码已移除（含 `reload_hotwords` stub） |
 
