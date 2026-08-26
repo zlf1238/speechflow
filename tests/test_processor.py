@@ -4,15 +4,16 @@ import pytest
 
 
 class StubStream:
-    """实现 _recognize 所需接口的桩流（accept_waveform/decode_stream/get_result）"""
+    """实现 _recognize 所需接口的桩流（accept_waveform/decode_stream/result）"""
+    def __init__(self):
+        # 1.13.4：结果在 stream.result（无 get_result 方法）
+        self.result = type("R", (), {"text": "你好世界"})()
+
     def accept_waveform(self, *args, **kwargs):
         pass
 
     def decode_stream(self, *args, **kwargs):
         pass
-
-    def get_result(self, *args, **kwargs):
-        return "你好世界"
 
 
 class StubRecognizer:
@@ -104,7 +105,7 @@ def test_denoiser_init_failure_degrades_to_none(processor, monkeypatch):
                           denoiser_model="models/denoiser-gtcrn/model.onnx")
     assert ap._denoiser is None
     result = ap.transcribe(np.zeros(1600, dtype=np.int16), 16000)
-    assert result["text"] == "测试"
+    assert result["text"] == "你好世界"  # StubStream.result.text 默认值
 
 
 def test_transcribe_enhanced_applies_bpf_medfilt(monkeypatch):

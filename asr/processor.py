@@ -189,7 +189,8 @@ class AudioProcessor:
         if self._denoiser is not None and normalize:
             try:
                 denoised = self._denoiser.run(pcm, 16000)  # run(samples, sample_rate) -> DenoisedAudio
-                pcm = denoised.samples
+                # 1.13.4 实证：DenoisedAudio.samples 为 list——转 ndarray，保证后续步骤契约
+                pcm = np.asarray(denoised.samples, dtype=np.float32)
             except Exception as e:
                 logger.warning("降噪跳过: %s", e)
         # ③ 增强级（仅 enhanced=True；输入须为标准化后 16kHz 单声道）
@@ -213,15 +214,19 @@ class AudioProcessor:
             "preprocess_applied": preprocess_applied,
         }
 
-    def _recognize(self, pcm: np.ndarray) -> str:
+    def _recognize(self, pcm) -> str:
+        # 防御：list（如 DenoisedAudio.samples，1.13.4 实测为 list）→ ndarray
+        pcm = np.asarray(pcm)
         stream = self._recognizer.create_stream()
         # int16 输入必须归一（否则量级错 32768×，识别全乱）；float32 原样直传
         samples = (pcm.astype(np.float32) / 32768.0
                    if pcm.dtype == np.int16 else pcm.astype(np.float32))
         stream.accept_waveform(16000, samples)
         self._recognizer.decode_stream(stream)
-        result = self._recognizer.get_result(stream)
-        return result.strip() if isinstance(result, str) else result.text.strip()
+        # 1.13.4 实证：结果在 OfflineStream.result（无 get_result 方法，装模型后实测暴露）
+        result = stream.result
+        text = result.text if hasattr(result, "text") else str(result)
+        return text.strip()
 
     def transcribe_bytes(self, raw: bytes, preprocess: str = "auto",
                          source: str = "web", keep: bool = False,

@@ -157,7 +157,9 @@ pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 python download_models.py
 ```
 
-脚本自动完成：下载 KWS 唤醒词模型（~31MB）+ Paraformer 非流式 ASR 模型（~50MB）+ GTCRN 降噪模型 + Silero VAD 模型 → 解压/放置到 `models\` 约定目录 → 创建默认唤醒词文件 `models\keywords.txt`（"你好助手"）→ 校验文件完整性。已存在的文件自动跳过，网络中断后重跑即可续传补齐。
+脚本自动完成：下载 KWS 唤醒词模型（~31MB）+ Paraformer 非流式 ASR 模型（`model.int8.onnx` 约 238MB）+ GTCRN 降噪模型（约 0.5MB）+ Silero VAD 模型（约 0.6MB）→ 解压/放置到 `models\` 约定目录 → 创建默认唤醒词文件 `models\keywords.txt`（"你好助手"）→ 校验文件完整性。已存在的文件自动跳过，网络中断后重跑即可续传补齐。
+
+> **安装后验证**：模型就绪后运行 `pytest tests/test_kws.py tests/test_transcribe.py tests/test_cer_eval.py -q` 应全部通过（`test_cer_eval` 为降噪保真度评测，见技术设计 §3.6.6）；剩余 1 个 skip（`test_enhanced_preprocess`）为 scipy 未安装，`pip install scipy` 后启用增强级。
 
 > 脚本从 GitHub Releases 下载，国内网络慢或超时可重试几次；仍失败则用下面的手动方式。
 
@@ -175,16 +177,16 @@ copy \\wsl.localhost\Ubuntu\mnt\d\PycharmProjects\speechflow\models\* .\models\ 
 # 下载 sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2
 # 用 7-Zip 解压到 models\kws-zipformer-zh-en\
 
-# 下载 ASR 模型（Paraformer 非流式 int8，~50MB）
+# 下载 ASR 模型（Paraformer 非流式 int8，约 238MB）
 # 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/
 # 下载 sherpa-onnx-paraformer-zh-int8-2025-10-07.tar.bz2
 # 用 7-Zip 解压到 models\paraformer-zh\
 
-# 下载 GTCRN 降噪模型（~1-5MB，可选但推荐）
+# 下载 GTCRN 降噪模型（约 0.5MB，可选但推荐）
 # 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/speech-enhancement-models/
 # 下载 gtcrn_simple.onnx，放到 models\denoiser-gtcrn\model.onnx
 
-# 下载 Silero VAD 模型（~2MB，可选但推荐）
+# 下载 Silero VAD 模型（约 0.6MB，可选但推荐）
 # 浏览器打开：https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/
 # 下载 silero_vad.onnx，放到 models\vad\silero_vad.onnx
 ```

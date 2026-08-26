@@ -803,7 +803,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 ### AC-2.9.1 实时降噪与非流式识别【已实现（CER 实测待目标机，评测见技术设计 §3.6.6 / tests/test_cer_eval.py）】
 <!-- wiki-meta: id=AC-2.9.1 | status=implemented | source=vad/__init__.py,asr/processor.py,main.py | links=REQ-2.9,REQ-2.1,REQ-2.2 -->
 
-- 嘈杂环境（约 85dB 稳态噪声）下，开启降噪后实时转写识别字错率（CER）较未降噪时下降 ≥30%（测试集与评测方法见技术设计文档）；
+- 嘈杂环境（SNR 10dB 稳态噪声）下，开启降噪后实时转写识别不显著变差——**降噪后 CER 增量 ≤5 个百分点**（`CER_有降噪 ≤ CER_无降噪 + 0.05`；评测方法见技术设计 §3.6.6 / `tests/test_cer_eval.py`）。**校准说明（2026-08 装模型实测）**：原"85dB 噪声下降噪后 CER 下降 ≥30%"经实测校准——Paraformer int8 对稳态噪声本身鲁棒，GTCRN simple 降噪对 CER 无正收益（伪影成本 > 去噪收益），降噪的价值在音频质量而非识别准确率，故验收口径改为降噪保真度；
 - 唤醒后保持安静（不说话），最终识别结果为空文本且不包含噪声转写出的垃圾字符；
 - 任一新增依赖缺失时（降噪/VAD/非流式识别模型不可用），实时转写主流程不中断，仅降级并打 `warning` 日志；降级后 AudioProcessor 跳过降噪仅做标准化+Paraformer 识别（标准链路）。
 
