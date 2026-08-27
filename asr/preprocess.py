@@ -35,7 +35,12 @@ def enhanced_preprocess(pcm: np.ndarray, sr: int) -> np.ndarray:
 
 
 def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
-    """估算信噪比（dB）：前 0.5s 作噪声基底，能量相减"""
+    """估算信噪比（dB）：整段帧 RMS 低分位数作噪声基底，能量相减
+
+    2026-08 修复：原实现取"前 0.5s 作噪声基底"，真实音频开头即语音导致
+    SNR 严重失真（正常样本被算成 -63dB）。改为分帧（20ms）后取整段
+    帧 RMS 的 10% 分位数作为噪声电平估计，对"开头即语音/音乐"鲁棒。
+    """
     if len(pcm) == 0:
         return float("inf")
     x = pcm.astype(np.float32)
@@ -43,10 +48,14 @@ def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
         pass  # 已是 [-1,1]
     else:
         x = x / 32768.0
-    noise_len = min(int(0.5 * sr), len(x) // 4)
-    if noise_len < 160:
-        return 0.0
-    noise_rms = float(np.sqrt(np.mean(x[:noise_len] ** 2))) + 1e-9
-    total_rms = float(np.sqrt(np.mean(x ** 2))) + 1e-9
+    frame_len = max(int(0.02 * sr), 1)          # 20ms 帧
+    n_frames = max(len(x) // frame_len, 1)
+    frames = x[: n_frames * frame_len].reshape(n_frames, frame_len)
+    frame_rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-9)
+    noise_rms = float(np.percentile(frame_rms, 10))  # 低分位帧 = 噪声基底
+    total_rms = float(np.sqrt(np.mean(x ** 2) + 1e-9))
+    if noise_rms >= total_rms:
+        # 无噪声基底（分位数估计≈整段能量，如纯信号）：按高 SNR 处理，防病态
+        return 40.0
     signal_rms = float(np.sqrt(max(total_rms ** 2 - noise_rms ** 2, 1e-9)))
     return 20.0 * np.log10(signal_rms / noise_rms)
