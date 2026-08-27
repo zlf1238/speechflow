@@ -185,3 +185,16 @@ def test_cer_eval_denoised_lower_than_raw():
         f"降噪显著损害识别（§3.6.6 校准·保真度）：CER_无降噪={avg_raw:.4f}，"
         f"CER_有降噪={avg_den:.4f}，要求 CER_有降噪 ≤ CER_无降噪 + {CER_TOLERANCE}"
     )
+
+
+def test_denoise_enabled_config_flag():
+    """I-3：denoise_enabled=True 显式开启 → _denoise_enabled 为 True。
+
+    配置默认 False（test_config_keys 覆盖），此处验证显式开启的构造传递；
+    降噪保真度口径由 test_cer_eval_denoised_lower_than_raw 覆盖。
+    （本文件模块级 skipif：模型缺失环境整体 skip，目标机装模型后自动启用。）
+    """
+    from asr.processor import AudioProcessor
+
+    proc = AudioProcessor(model_dir=str(PARAFORMER_DIR), denoise_enabled=True)
+    assert proc._denoise_enabled is True

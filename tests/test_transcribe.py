@@ -260,6 +260,32 @@ class TestTranscribeModelParam:
         assert resp.status_code == 422
 
     @pytest.mark.asyncio
+    async def test_transcribe_three_model_tiers_ok(self, app_no_asr, monkeypatch):
+        """I-3 回归：model=standard/auto/enhanced 三档调用均正常返回（FakeAP stub）"""
+        class FakeAP:
+            # 签名与真实 AudioProcessor.transcribe_bytes 一致（denoise 由内部处理，无需暴露）
+            def transcribe_bytes(self, raw, preprocess, source, keep,
+                                 original_name, model="auto"):
+                return {"text": "测试", "duration": 1.0, "segments": [],
+                        "preprocess_applied": "l0+enhanced" if model == "enhanced" else "l0",
+                        "model_applied": "enhanced" if model == "enhanced" else "standard"}
+        from web import server as ws
+        monkeypatch.setattr(ws, "_asr", FakeAP())
+        for model in ("standard", "auto", "enhanced"):
+            transport = ASGITransport(app=app_no_asr)
+            client = AsyncClient(transport=transport, base_url="http://test")
+            wav = _make_wav_bytes(0.5)
+            resp = await client.post(
+                "/api/transcribe",
+                files={"file": ("t.wav", wav, "audio/wav")},
+                data={"model": model, "preprocess": "auto"})
+            assert resp.status_code == 200, f"model={model} 应返回 200"
+            body = resp.json()
+            expected = "enhanced" if model == "enhanced" else "standard"
+            assert body["model_applied"] == expected
+            assert body["preprocess_applied"] == ("l0+enhanced" if model == "enhanced" else "l0")
+
+    @pytest.mark.asyncio
     async def test_transcribe_invalid_preprocess_l0_returns_422(self, app_no_asr):
         """裁决 A：l0/l0l1 已废弃，422"""
         transport = ASGITransport(app=app_no_asr)
