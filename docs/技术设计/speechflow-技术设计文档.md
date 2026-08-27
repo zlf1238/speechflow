@@ -47,7 +47,7 @@ created: 2026-07-12
 ### 1.2 现行方案（sherpa-onnx 统一技术栈）
 
 - **KWS**：中英双语 Zipformer Transducer（`kws-zipformer-zh-en-3M-2025-12-20`，`KeywordSpotter`），开放词汇，自定义唤醒词只需 `keywords.txt`，无需重训模型。（方案演进对比见 [唤醒词专题](../对外讲解/04-唤醒词专题.md)）
-- **ASR（已实现，2026-08）**：Paraformer 非流式整句识别（`OfflineRecognizer.from_paraformer`），由 **AudioProcessor**（`asr/processor.py`）统一封装（标准化 + GTCRN 降噪 + Paraformer + 标点恢复），实时与文件转写共用同一实例；标准链路与增强链路的区别仅在于是否启用**增强级预处理**（带通滤波 + 脉冲抑制，见 §3.7）。重构前为 Zipformer 流式引擎（`asr/engine.py`，已删除，见 §1.3 与 git 历史）。
+- **ASR（已实现，2026-08）**：Paraformer 非流式整句识别（`OfflineRecognizer.from_paraformer`），由 **AudioProcessor**（`asr/processor.py`）统一封装（标准化 +（按 `denoise_enabled` 可选）GTCRN 降噪 + Paraformer + 标点恢复），实时与文件转写共用同一实例；标准链路与增强链路的区别仅在于是否启用**增强级预处理**（带通滤波 + 脉冲抑制，见 §3.7）。重构前为 Zipformer 流式引擎（`asr/engine.py`，已删除，见 §1.3 与 git 历史）。
 - **收益**：中文误触发率大幅下降、具备本地 ASR、依赖收敛（`sherpa-onnx` + `pypinyin` + `miniaudio` + `scipy`；`noisereduce` 已随重构移除）。
 
 ### 1.3 已删除的模块（历史留档）
@@ -91,7 +91,7 @@ flowchart TB
     end
 
     subgraph AP_SECTION[统一音频处理器]
-        AP["AudioProcessor<br/>标准化 + OfflineSpeechDenoiser降噪<br/>+ BPF→MEDFILT 增强子步骤 + Paraformer ASR + 标点恢复"]
+        AP["AudioProcessor<br/>标准化 + OfflineSpeechDenoiser降噪（按denoise_enabled可选）<br/>+ BPF→MEDFILT 增强子步骤 + Paraformer ASR + 标点恢复"]
     end
 
     subgraph OUTPUT_SECTION[输出]
@@ -113,7 +113,7 @@ flowchart TB
         LEG6[虚线=控制流/决策]
     end
 
-    %% 实时链路（VAD先跑，人声结束后整段送AudioProcessor统一标准化+降噪+识别；
+    %% 实时链路（VAD先跑，人声结束后整段送AudioProcessor统一标准化+（按denoise_enabled可选）降噪+识别；
     %% 音频数据流实线直连 CAP→VAD，ROUTER 仅以虚线输出决策，不承载音频）
     CAP --> VAD --> BUF --> AP
     ROUTER -. 决策:来源mic .-> VAD
@@ -152,15 +152,15 @@ flowchart TB
 
 | 对比项 | 当前实现（代码现状，2026-08） | 目标架构 |
 |:-------|:---------------------|:---------|
-| 实时降噪 | ✅ AudioProcessor 内部 OfflineSpeechDenoiser 整段降噪，VAD 判停后做一次，**无人说话零开销**（不再需要 Online 逐帧 7×24 空转） | 同左（已实现） |
-| 文件降噪 | ✅ OfflineSpeechDenoiser（GTCRN），与实时共用同一实例；**1 种调用方式**（Offline 整段） | 同左（已实现） |
+| 实时降噪 | ✅ AudioProcessor 内部 OfflineSpeechDenoiser 整段降噪（按 `denoise_enabled` 配置可选，默认关闭），VAD 判停后做一次，**无人说话零开销**（不再需要 Online 逐帧 7×24 空转） | 同左（已实现） |
+| 文件降噪 | ✅ OfflineSpeechDenoiser（GTCRN），与实时共用同一实例（按 `denoise_enabled` 配置可选，默认关闭）；**1 种调用方式**（Offline 整段） | 同左（已实现） |
 | VAD | ✅ SileroVAD 模型级（`vad/__init__.py`），**在降噪之前**；跑在固定数值归一（int16→float32）后的帧上、不做自适应音量归一；人声结束后整段送 AudioProcessor 统一处理 | 同左（已实现） |
 | 输入标准化（原 L0） | ✅ 并入 AudioProcessor 内部标准化（声道/重采样/音量归一，**去静音裁剪**），实时和文件共用 | 同左（已实现） |
 | ASR 引擎 | ✅ Paraformer 非流式整句识别（`OfflineRecognizer`，`asr/processor.py`），归入 AudioProcessor | 同左（已实现） |
 | 标点恢复 | ✅ 归入 AudioProcessor（CT-Transformer，`OfflinePunctuation`） | 同左（已实现） |
 | 增强级（BPF+MEDFILT） | ✅ AudioProcessor 内部增强子步骤（`asr/preprocess.py enhanced_preprocess`，标准化之后、降噪之后执行），输入恒为 16kHz 单声道，滤波器参数不因采样率错位 | 同左（已实现） |
 | 链路路由 | ✅ AudioRouter（`asr/router.py`）服务所有输入源，按来源（mic/file）+ model 参数选链 | 同左（已实现） |
-| AudioProcessor | ✅ 统一封装标准化 + 降噪 + ASR + 标点恢复（`asr/processor.py`），全系统唯一实例 | 同左（已实现） |
+| AudioProcessor | ✅ 统一封装标准化 +（按 `denoise_enabled` 可选）降噪 + ASR + 标点恢复（`asr/processor.py`），全系统唯一实例 | 同左（已实现） |
 | model_applied 响应字段 | ✅ 响应中回显实际生效链路（`web/server.py` / `asr/processor.py`） | 同左（已实现） |
 | 唤醒链路 | 与实时路径共享 CAP 输出 | 保持独立，CAP 直接连 KW，不经 ROUTER（KWS 需原始音频，不经过降噪） |
 
@@ -170,8 +170,8 @@ flowchart TB
 
 | 路径 | 触发条件 | 音频数据流 | 决策 |
 |:-----|:---------|:-----------|:-----|
-| 实时识别 | 唤醒命中后进入聆听状态 | 麦克风采集的音频 → 逐帧语音活动检测（判断有没有人声）→ 累积整段语音缓冲 → 统一识别（标准化+降噪+识别+标点）→ 识别结果广播给外部程序 + 显示在管理页面 | 唤醒命中时 ROUTER 决策：麦克风来源，不用增强级 |
-| 文件转写 | 用户上传录音文件 | 上传的音频文件 → 格式/大小校验 + 解码 → 统一识别（标准化+降噪+[可选增强级]+识别+标点）→ 识别结果广播给外部程序 + 显示在管理页面 | ROUTER 按 `model` 参数决策是否启用增强级（带通滤波+脉冲抑制） |
+| 实时识别 | 唤醒命中后进入聆听状态 | 麦克风采集的音频 → 逐帧语音活动检测（判断有没有人声）→ 累积整段语音缓冲 → 统一识别（标准化+（按 `denoise_enabled` 可选）降噪+识别+标点）→ 识别结果广播给外部程序 + 显示在管理页面 | 唤醒命中时 ROUTER 决策：麦克风来源，不用增强级 |
+| 文件转写 | 用户上传录音文件 | 上传的音频文件 → 格式/大小校验 + 解码 → 统一识别（标准化+（按 `denoise_enabled` 可选）降噪+[可选增强级]+识别+标点）→ 识别结果广播给外部程序 + 显示在管理页面 | ROUTER 按 `model` 参数决策是否启用增强级（带通滤波+脉冲抑制） |
 | 唤醒检测 | 持续运行（7×24） | 麦克风采集的音频 → 唤醒词检测（用原始音频，不降噪、不经过 ROUTER） | 无 |
 
 **关键设计决策：**
@@ -520,7 +520,7 @@ stateDiagram-v2
 
 ### 3.6 统一音频处理器 AudioProcessor（asr/）【规划中，REQ-2.7/2.9】
 
-> **设计目标**：将输入标准化 + 降噪 + ASR 识别 + 标点恢复统一封装为一个组件 `AudioProcessor`，实时和文件两条路径最终汇聚到此，调用方式完全相同。**VAD 先跑在固定数值归一后的帧上（不做自适应音量归一），人声结束后整段缓冲音频送入 AudioProcessor 统一处理**，因此只需要一套 OfflineSpeechDenoiser 整段降噪，不再需要 OnlineSpeechDenoiser 逐帧降噪。
+> **设计目标**：将输入标准化 +（按 `denoise_enabled` 可选，默认关闭）降噪 + ASR 识别 + 标点恢复统一封装为一个组件 `AudioProcessor`，实时和文件两条路径最终汇聚到此，调用方式完全相同。**VAD 先跑在固定数值归一后的帧上（不做自适应音量归一），人声结束后整段缓冲音频送入 AudioProcessor 统一处理**，因此只需要一套 OfflineSpeechDenoiser 整段降噪，不再需要 OnlineSpeechDenoiser 逐帧降噪。
 
 #### 3.6.1 架构总览
 
@@ -533,7 +533,7 @@ flowchart TB
 
     subgraph AP[AudioProcessor<br/>统一处理 实时和文件共用]
         NORM[输入标准化<br/>声道下混/重采样16kHz/音量归一<br/>原L0，已去静音裁剪]
-        DENOISE[OfflineSpeechDenoiser<br/>GTCRN 深度学习降噪<br/>唯一降噪方式，实时和文件共用]
+        DENOISE[OfflineSpeechDenoiser<br/>GTCRN 深度学习降噪（按denoise_enabled可选）<br/>唯一降噪方式，实时和文件共用]
         ENH[增强级 BPF→MEDFILT<br/>仅 enhanced=True<br/>输入恒为16kHz单声道]
         ASR[Paraformer 非流式整句识别<br/>OfflineRecognizer]
         PUNCT[CT-Transformer 标点恢复]
@@ -598,8 +598,11 @@ class AudioProcessor:
         """初始化统一实例：加载 Paraformer + OfflineSpeechDenoiser + 标点恢复模型"""
 
     def transcribe(self, pcm: np.ndarray, sr: int, enhanced: bool = False,
-                   normalize: bool = True) -> dict:
-        """统一识别入口：标准化 → 降噪 → [增强级] → ASR → 标点恢复
+                   normalize: bool = True, denoise: Optional[bool] = None) -> dict:
+        """统一识别入口：标准化 → [降噪] → [增强级] → ASR → 标点恢复
+
+        denoise 三态（2026-08）：enhanced=True 时强制降噪；否则显式 denoise 参数优先；
+        否则按 __init__ 的 denoise_enabled 配置默认（默认 False = 标准化后直识）。
 
         两条路径最终都调用此方法，调用方式完全相同：
           - 实时路径：VAD 判停后，将整段缓冲 PCM 传入（enhanced=False, normalize=True）
@@ -609,8 +612,9 @@ class AudioProcessor:
         内部处理顺序（契约固定）：
           ① 输入标准化（声道下混 / 重采样16kHz / 音量归一，无静音裁剪；
              normalize=False 时跳过，调用方需保证输入为 16kHz 单声道）
-          ② OfflineSpeechDenoiser 整段降噪（输入契约同标准化：16kHz 单声道；
-             normalize=False 时由调用方保证）
+          ② OfflineSpeechDenoiser 整段降噪（denoise 三态决策见 docstring：
+             enhanced 强制 > 显式参数 > denoise_enabled 配置默认；输入契约同标准化：
+             16kHz 单声道，normalize=False 时由调用方保证）
           ③ [BPF → MEDFILT]（仅 enhanced=True，增强链路；调用 asr/preprocess.py 的
              enhanced_preprocess()，输入必须是 ① 标准化后的 16kHz 单声道 PCM）
           ④ Paraformer 非流式识别
@@ -621,7 +625,7 @@ class AudioProcessor:
             sr: 采样率
             enhanced: 是否启用增强链路（BPF+MEDFILT），默认 False
             normalize: 是否执行输入标准化，默认 True；
-                文件路径 preprocess="none" 时传 False（跳过标准化，降噪/ASR 照常）
+                文件路径 preprocess="none" 时传 False（跳过标准化，降噪按三态决策、ASR 照常）
 
         返回:
             {
@@ -732,7 +736,7 @@ result = recognizer.get_result(stream)  # str 或 result.text（按版本）
 **对比路径**（同一含噪样本，两条链）：
 - 无降噪链：标准化 → Paraformer 识别；
 - 有降噪链：标准化 → OfflineSpeechDenoiser(GTCRN) → Paraformer 识别；
-- **注意**：`AudioProcessor.transcribe()` 无"跳过降噪"开关（降噪是固定步骤），评测脚本直接复用内部子步骤（标准化 + 可选 denoiser 调用），不经过 transcribe 接口。
+- **注意**：`transcribe()` 支持 `denoise` 三态（`enhanced` 强制 / 显式参数 / `denoise_enabled` 配置默认），评测脚本可经 `transcribe(..., denoise=True)` 或 `denoise_enabled=True` 构造有降噪链。
 
 **指标**：CER =（插入 + 删除 + 替换）/ 参考字符数（可用 `jiwer` 库，可选依赖，缺失时自实现编辑距离）。
 
@@ -763,7 +767,7 @@ flowchart LR
     style MEDFILT fill:#b7d9e4,stroke:#2563eb,color:#000000
 ```
 
-> **在 AudioProcessor 流水线中的位置**：`标准化 → GTCRN 降噪 → [本增强级] → Paraformer ASR → 标点恢复`（完整顺序见 §3.6.3 接口 docstring，此处不重复）。
+> **在 AudioProcessor 流水线中的位置**：`标准化 → [GTCRN 降噪（按 `denoise_enabled`/denoise 参数可选）] → [本增强级] → Paraformer ASR → 标点恢复`（完整顺序见 §3.6.3 接口 docstring，此处不重复）。
 
 > **为什么 BPF+MEDFILT 必须在标准化之后**：
 > 1. **BPF 参数与采样率耦合**：`scipy.signal.firwin` 按归一化频率设计滤波器，必须显式传入采样率。按 16kHz 设计的 300Hz-3.4kHz 系数若直接用于 44.1kHz 音频，实际截止频率会偏移为约 826Hz-9371Hz，带通完全错位。
@@ -780,13 +784,13 @@ flowchart LR
 
 - **带通滤波**：`scipy.signal.firwin` 设计 300Hz–3.4kHz FIR 带通滤波器，匹配广播窄带语音主能量带（FM / 中波 AM 解调后音频均适用），抑制带外噪声。
 - **脉冲噪声抑制**：`scipy.signal.medfilt` 中值滤波（窗口 3-5），压制信号劣化导致的脉冲噪声（FM 弱信号爆音、中波 AM 天电干扰噼啪声）。
-- **自适应启用**：`auto` 模式先做 SNR 分析（算法见 §3.8.3 第 2 点，`estimate_snr_db`），低于阈值（如 < 15dB）才启用；干净音频跳过。
+- **启用范围**：增强级（BPF+MEDFILT）仅 `model=enhanced` 手动启用（2026-08 起 auto 低 SNR 只启用 GTCRN 降噪、不再启用增强级——消融实测增强级在噪声场景平均 CER +0.04~+0.13 大幅有害）；干净音频跳过。
 
 **降级策略：**
 
 | 降级触发 | 行为 | `preprocess_applied` 回填 |
 |:---------|:-----|:---------------------------|
-| scipy 不可用（BPF/MEDFILT 依赖缺失） | 增强级跳过，继续降噪→ASR | `"l0"`（而非 `"l0+enhanced"`） |
+| scipy 不可用（BPF/MEDFILT 依赖缺失） | 增强级跳过，继续标准化后 ASR（降噪按 `denoise_enabled` 可选） | `"l0"`（而非 `"l0+enhanced"`） |
 | 增强级执行异常 | 跳过该级，不中断主流程 | `"l0"` |
 | GTCRN 降噪模型缺失 | 由 AudioProcessor 内部处理，不在增强级 | 不影响 |
 | 解码本身失败 | 返回 400（见 §3.5） | — |
@@ -806,7 +810,7 @@ class AudioRouter:
     """
 
     def __init__(self, default_model: str = "auto",
-                 snr_threshold: float = 15.0,
+                 snr_threshold: float = 10.0,
                  snr_analysis_enabled: bool = True):
         """初始化路由
 
@@ -814,7 +818,8 @@ class AudioRouter:
             default_model: 默认链路选择（auto/standard/enhanced），
                 对应配置 sherpa.audio_router.default_model；
                 model 参数未显式传入时使用
-            snr_threshold: SNR 阈值（dB），低于此值 auto 模式选增强链路
+            snr_threshold: SNR 阈值（dB），低于此值 auto 模式启用 GTCRN 降噪
+                （2026-08 起 10dB，不再选增强链路——增强级仅 model=enhanced 手动）
             snr_analysis_enabled: 是否启用 SNR 自动分析
         """
 
@@ -844,8 +849,8 @@ class AudioRouter:
 
 | 输入来源 | model 参数 | 选择链路 | 说明 |
 |:---------|:-----------|:---------|:-----|
-| mic | 忽略 | 实时链（非增强） | 麦克风音频始终走：语音活动检测 → 整段缓冲 → 统一识别。检测跑在固定数值归一后的帧上，人声结束后整段送统一识别（标准化+降噪+识别） |
-| file | standard | 标准链路 | AudioProcessor（标准化+降噪+识别，不启用 BPF+MEDFILT） |
+| mic | 忽略 | 实时链（非增强） | 麦克风音频始终走：语音活动检测 → 整段缓冲 → 统一识别。检测跑在固定数值归一后的帧上，人声结束后整段送统一识别（标准化+（按 `denoise_enabled` 可选）降噪+识别） |
+| file | standard | 标准链路 | AudioProcessor（标准化+（按 `denoise_enabled` 可选）降噪+识别，不启用 BPF+MEDFILT） |
 | file | enhanced | 增强链路 | AudioProcessor（标准化+降噪+识别 + BPF→MEDFILT） |
 | file | auto | SNR 分析后选择 | SNR < 阈值（默认 10dB）→ 启用 GTCRN（不启用增强级）；否则 l0 直识 |
 
@@ -894,7 +899,7 @@ class AudioRouter:
 [数据]  VAD判停 → AudioProcessor.transcribe(buffered_pcm, enhanced=False) → 广播final_text
 ```
 
-> **关键设计**：VAD 直接处理固定数值归一（int16→float32）后的音频帧（SileroVAD 自身噪声鲁棒，不需要先降噪；不做自适应音量归一），人声结束后的整段缓冲音频一次性送入 AudioProcessor 做标准化 + OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复。这意味着不需要 OnlineSpeechDenoiser 逐帧降噪，实时和文件路径统一使用同一个 AudioProcessor 实例、同一套代码。
+> **关键设计**：VAD 直接处理固定数值归一（int16→float32）后的音频帧（SileroVAD 自身噪声鲁棒，不需要先降噪；不做自适应音量归一），人声结束后的整段缓冲音频一次性送入 AudioProcessor 做标准化 +（按 `denoise_enabled` 可选）OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复。这意味着不需要 OnlineSpeechDenoiser 逐帧降噪，实时和文件路径统一使用同一个 AudioProcessor 实例、同一套代码。
 
 ---
 
@@ -921,7 +926,7 @@ flowchart LR
     style VAD_INIT fill:#b7e4c7,stroke:#16a34a,color:#000000
 ```
 
-> **初始化要点**：不再初始化 OnlineSpeechDenoiser（实时与文件统一由 AudioProcessor 内部 OfflineSpeechDenoiser 降噪）。AudioProcessor、AudioRouter、VAD 均为可选初始化——任一失败降级，主链路（唤醒检测）不中断。**顺序约束**：AudioProcessor 必须先于 WebServer 初始化——WebServer 构造时注入 `audio_processor`（无回填机制，照现行 `asr` 注入模式）；IPCServer 后启动，由 `set_ipc` 回填（见 §3.5）。
+> **初始化要点**：不再初始化 OnlineSpeechDenoiser（实时与文件统一由 AudioProcessor 内部 OfflineSpeechDenoiser 降噪，按 `denoise_enabled` 配置可选、默认关闭）。AudioProcessor、AudioRouter、VAD 均为可选初始化——任一失败降级，主链路（唤醒检测）不中断。**顺序约束**：AudioProcessor 必须先于 WebServer 初始化——WebServer 构造时注入 `audio_processor`（无回填机制，照现行 `asr` 注入模式）；IPCServer 后启动，由 `set_ipc` 回填（见 §3.5）。
 
 ### 主循环（每帧 80ms 执行一次，目标架构）
 
@@ -956,7 +961,7 @@ flowchart TB
 
     subgraph FINALIZE_STEP[说话结束处理<br/>异步：转写提交后台线程，主循环不阻塞]
         FINALIZE[_finalize_listening<br/>提交整段PCM到后台转写线程]
-        AP_REC["后台线程执行<br/>AudioProcessor.transcribe 标准化+降噪+Paraformer+标点"]
+        AP_REC["后台线程执行<br/>AudioProcessor.transcribe 标准化+（按配置可选）降噪+Paraformer+标点"]
         BROADCAST["后台线程回调<br/>IPC广播 final_text + 回落idle"]
         RESET["重置状态 detector.reset + reset_cooldown + 清空缓冲"]
         FINALIZE -. 异步提交 .-> AP_REC
@@ -1048,7 +1053,7 @@ sherpa:
     punctuation_model: models/punct-zh/model.onnx       # 标点恢复模型路径（可选，缺失降级）
   audio_router:
     default_model: auto                                  # AudioRouter 默认链路选择：auto/standard/enhanced
-    snr_threshold: 15                                    # SNR 阈值（dB），低于此值自动选择增强链路
+    snr_threshold: 10                                    # SNR 阈值（dB），低于此值 auto 模式启用 GTCRN 降噪（不再走增强链路）
     snr_analysis_enabled: true                           # 是否启用 SNR 自动分析
 ```
 
@@ -1142,7 +1147,7 @@ models/
 |:-------|:-----|:---------|:---------|:---------|
 | P0 | **AudioProcessor 统一封装** | §3.6 | ✅ 已实现：`asr/processor.py` | 聚合 OfflineSpeechDenoiser(GTCRN) + Paraformer(OfflineRecognizer) + OfflinePunctuation，对外暴露 `transcribe(pcm, sr, enhanced, normalize)` 统一接口。替换 `asr/engine.py`（Zipformer 流式引擎与 noisereduce 降噪，**已删除，任务 12**）与 `asr/offline.py` 中间层（**已删除，任务 10**，web/server.py 直接注入 AudioProcessor）；转写执行放后台线程（主循环不阻塞）。**同步迁移已完成**：main.py `_init_asr` 读取键 `model_dir`（§5）；download_models.py 含 paraformer/gtcrn/vad |
 | P0 | **AudioRouter 链路路由** | §3.8 | ✅ 已实现：`asr/router.py` | 接收 source(mic/file) + model(auto/standard/enhanced) 参数，返回预处理策略选择。内部含 SNR 分析模块 |
-| P0 | **VAD 帧级语音活动检测（VAD 先跑，跑在固定数值归一后的帧上）** | §2.2、§2.6 | ✅ 已实现：`vad/__init__.py`（VADDetector/create_vad）+ `main.py` | 用 `sherpa_onnx.VadModel.create`（SileroVAD）替代 `_is_voice_frame()` 能量检测。VAD 直接处理固定数值归一（int16→float32）后的音频帧；`is_speech()` 返回布尔。VAD 判停后整段缓冲送 AudioProcessor 统一降噪+识别。模型文件 `models/vad/silero_vad.onnx` |
+| P0 | **VAD 帧级语音活动检测（VAD 先跑，跑在固定数值归一后的帧上）** | §2.2、§2.6 | ✅ 已实现：`vad/__init__.py`（VADDetector/create_vad）+ `main.py` | 用 `sherpa_onnx.VadModel.create`（SileroVAD）替代 `_is_voice_frame()` 能量检测。VAD 直接处理固定数值归一（int16→float32）后的音频帧；`is_speech()` 返回布尔。VAD 判停后整段缓冲送 AudioProcessor 统一处理（降噪按 `denoise_enabled` 可选）+识别。模型文件 `models/vad/silero_vad.onnx` |
 | P1 | **增强链路预处理（BPF→MEDFILT）** | §3.7 | ✅ 已实现：`asr/preprocess.py`（`enhanced_preprocess`） | L0 标准化并入 AudioProcessor（§3.6），preprocess.py 仅保留 BPF+MEDFILT 增强级。BPF 用 scipy.signal.firwin，MEDFILT 用 scipy.signal.medfilt；scipy 缺失时降级回标准链路 |
 | P1 | **model 参数路由 + model_applied 响应字段** | §3.5、§3.8 | ✅ 已实现：`web/server.py` + `asr/processor.py` | POST /api/transcribe 新增 `model` 参数校验（422）+ 透传；`transcribe_bytes` 内部 ROUTER.route 决策 enhanced，响应中回填 `model_applied`（standard/enhanced） |
 | P1 | **4 项可配置参数** | §5 | ✅ 已实现：`utils/config.py` + `main.py` + `web/frontend/src/views/Settings.vue` | 聆听超时/静音回落/冷却期/缓冲时长对应 `wake_word.max_listening_seconds` 等配置键；main.py 已配置化读取（代码常量仅兜底），**Web 设置页 4 个滑块已实现**（保存写入 `wake_word.*`/`buffer.pre_trigger_seconds`，白名单 deep-merge 生效，前端构建后可用） |
@@ -1159,7 +1164,7 @@ models/
 
 第 2 步：VAD 帧级语音活动检测（接入主循环，VAD 先跑在固定数值归一后的帧上）
   → 用 SileroVAD 替代能量检测，VAD 直接处理固定数值归一（int16→float32）后的音频帧
-  → 整段缓冲后送 AudioProcessor(统一降噪+识别)
+  → 整段缓冲后送 AudioProcessor(统一处理：标准化+（按 denoise_enabled 可选）降噪+识别)
   → 无需 OnlineSpeechDenoiser 逐帧降噪
 
 第 3 步：AudioRouter（路由接入）
@@ -1193,7 +1198,7 @@ models/
 | 单核 CPU 上限           | AudioProcessor ~10-15% + 降噪 ~5% + VAD ~2%，合计 ≤30%          |
 | 麦克风 16kHz 打开失败     | 依赖 WASAPI 共享模式的采样率转换；极少数设备/独占模式下 PortAudio 抛 Invalid sample rate → 程序启动失败（硬退出，不静默降级）|
 | 麦克风声道变更风险         | Silero VAD 只接受单声道（输入形状 (batch,1,samples)）；AudioCapture 层保证单声道，若改 channels=2 且 VAD 前不下混，VAD 直接推理失败/行为异常（无下游兜底）|
-| 预处理链依赖缺失             | 增强链路（BPF+MEDFILT）依赖 scipy 缺失时降级回标准链路（AudioProcessor 标准化+降噪+识别），仅打 warning |
+| 预处理链依赖缺失             | 增强链路（BPF+MEDFILT）依赖 scipy 缺失时降级回标准链路（AudioProcessor 标准化+（按 `denoise_enabled` 可选）降噪+识别），仅打 warning |
 | AudioProcessor 降噪依赖缺失 | GTCRN 模型缺失时 AudioProcessor 降噪跳过，仅做 ASR 识别，降级打 warning            |
 | 实时降噪/VAD 依赖缺失       | VAD 模型缺失时降级回能量检测，实时转写主流程不中断；AudioProcessor 降噪模型缺失时跳过降噪仅做识别 |
 | Paraformer 模型加载失败     | AudioProcessor 初始化失败时降级，文件转写返回 503，实时转写不中断 |

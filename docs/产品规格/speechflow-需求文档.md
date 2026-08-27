@@ -116,7 +116,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 > 状态：已实现（REQ-2.9 落地：VAD 判停 + Paraformer 非流式整句识别，整段送 AudioProcessor 统一处理，`final_text` 由 `_finalize_listening` 广播；**转写实测待目标机装模型**）。`asr_partial` 增量通道为预留，不做逐字推送（本场景为 demo 项目，识别结果最终发给其他系统，无需逐字展示）。
 
-> **REQ-2.9（已实现）落地说明**：实时识别引擎已切换为**非流式整句识别**（VAD 先跑在固定数值归一后的帧上切句 → 人声结束后整段送 AudioProcessor 统一降噪+识别），`asr_partial` 通道保留但不再推送逐字增量（推送粒度改为整句 `final_text` 单次）。事件通道、事件类型与字段定义**完全不变**，前端消费方式零改动。详见 §2.9。
+> **REQ-2.9（已实现）落地说明**：实时识别引擎已切换为**非流式整句识别**（VAD 先跑在固定数值归一后的帧上切句 → 人声结束后整段送 AudioProcessor 统一处理（降噪按 `denoise_enabled` 可选）+识别），`asr_partial` 通道保留但不再推送逐字增量（推送粒度改为整句 `final_text` 单次）。事件通道、事件类型与字段定义**完全不变**，前端消费方式零改动。详见 §2.9。
 
 > **目标架构变更**：实时路径与文件路径的标准化/降噪/ASR/标点统一封装为 **AudioProcessor** 组件，全系统只有一个音频处理实例。**VAD 先跑在固定数值归一后的帧上**（SileroVAD 自身噪声鲁棒，无需先降噪；不做自适应音量归一，保持响度稳定），人声结束后的整段音频由 AudioProcessor 统一做标准化 + OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复。两条路径的预处理链（实时：VAD 检测 + 整段缓冲；文件：仅增强链路 BPF+MEDFILT 可选）由 **AudioRouter** 根据输入来源和参数分派。详见技术设计文档 §3.6/§3.8。
 
@@ -186,7 +186,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 文件来源复杂（如调频/中波广播录音：带背景音乐、他人声、响度处理、编解码损伤），直接送 ASR 识别率会明显下降。因此在「解码」与「送 AudioProcessor」之间插入预处理层。
 
-> **目标架构说明**：预处理由 **AudioRouter** 根据输入来源和 `model` 参数分派。**L0 基础归一已并入 AudioProcessor 内部的输入标准化步骤**（声道下混/重采样/音量归一，去掉静音裁剪），实时和文件路径共用同一套标准化+降噪（GTCRN）+识别（Paraformer）+标点恢复逻辑。文件路径仅增强链路（`model=enhanced`）额外启用带通滤波 + 脉冲抑制。详见技术设计文档 §3.6/§3.7/§3.8。
+> **目标架构说明**：预处理由 **AudioRouter** 根据输入来源和 `model` 参数分派。**L0 基础归一已并入 AudioProcessor 内部的输入标准化步骤**（声道下混/重采样/音量归一，去掉静音裁剪），实时和文件路径共用同一套标准化 +（按 `denoise_enabled` 配置可选，默认关闭）GTCRN 降噪 + 识别（Paraformer）+ 标点恢复逻辑。文件路径仅增强链路（`model=enhanced`）额外启用带通滤波 + 脉冲抑制。详见技术设计文档 §3.6/§3.7/§3.8。
 >
 > **当前实现**：解码后经 L0 归一 → noisereduce 降噪 → Zipformer 流式引擎。与目标架构的差异见技术设计文档 §2.1 当前实现图。
 
@@ -195,7 +195,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
   - GTCRN 降噪**默认关闭**（配置 `sherpa.asr.denoise_enabled`，默认 `false`；2026-08 消融实测：干净/半干净场景 GTCRN 使平均 CER 0.1783→0.2127 恶化）；`denoise_enabled=true` 时恢复 `标准化 + GTCRN + Paraformer`。
 - **增强链路（`model=enhanced`，目标架构）**：`解码 → AudioProcessor（标准化 + GTCRN 降噪 + 带通滤波(300Hz-3.4kHz) + 脉冲抑制(中值滤波) + Paraformer ASR + 标点恢复）`
 
-**处理顺序（契约固定，目标架构）**：`解码 → AudioProcessor（标准化 → GTCRN 降噪 → [带通滤波 + 脉冲抑制]（仅增强链路）→ Paraformer ASR → 标点恢复）`。
+**处理顺序（契约固定，目标架构）**：`解码 → AudioProcessor（标准化 → [GTCRN 降噪（按 `denoise_enabled` 可选）] → [带通滤波 + 脉冲抑制]（仅增强链路）→ Paraformer ASR → 标点恢复）`。
 
 **降级与容错**：预处理任一级失败或依赖不可用时**不阻塞主流程**——降级为"跳过该级"，仅打 `warning` 日志；仅当解码本身失败才返回 `400`（见 §3.1）。
 
@@ -301,7 +301,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 **与 §2.3 的关系：** 本需求是 §2.3 的**增强子链路**，不是替代。干净音频继续走标准链路（AudioProcessor），仅当上传文件为高噪声来源（如 FM / 中波广播录音）时，用户可选择增强链路（AudioProcessor + BPF + MEDFILT）获得更好的识别效果。
 
-**与 §2.9 的关系：** §2.9 实时链路与文件转写共用同一 AudioProcessor（标准化 + Paraformer 非流式识别 + GTCRN 降噪），但增强链路中的 BPF+MEDFILT 仅作用于文件转写——实时路径 VAD 先跑在固定数值归一后的帧上、人声结束后整段由 AudioProcessor 统一处理，不启用 BPF/MEDFILT。
+**与 §2.9 的关系：** §2.9 实时链路与文件转写共用同一 AudioProcessor（标准化 + Paraformer 非流式识别 +（按 `denoise_enabled` 可选）GTCRN 降噪），但增强链路中的 BPF+MEDFILT 仅作用于文件转写——实时路径 VAD 先跑在固定数值归一后的帧上、人声结束后整段由 AudioProcessor 统一处理，不启用 BPF/MEDFILT。
 
 **目标架构说明：** 文件路径的链路选择由 **AudioRouter** 分派，标准化/降噪/ASR/标点由 **AudioProcessor** 统一完成，增强级（BPF+MEDFILT）在 AudioProcessor 内部按 `enhanced` 参数启用。详见技术设计文档 §3.6/§3.8。
 
@@ -312,7 +312,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
   - `auto`（默认）：由 **AudioRouter** 自动分析音频噪声水平，选择最佳链路（标准或增强）；
   - `enhanced`：强制使用增强链路（AudioProcessor 内部启用 BPF + MEDFILT），适用于已知的高噪声场景；
   - `standard`：强制使用标准链路（AudioProcessor 基础处理），与 §2.3 行为一致；
-- 上传完成后，页面显示识别文字，同时展示**实际生效的链路信息**（如 `"增强链路: 标准化→降噪→BPF→MEDFILT→Paraformer"` 或 `"标准链路: 标准化→降噪→Paraformer"`），让用户清楚当前结果使用了哪种处理方式；
+- 上传完成后，页面显示识别文字，同时展示**实际生效的链路信息**（如 `"增强链路: 标准化→降噪→BPF→MEDFILT→Paraformer"` 或 `"标准链路: 标准化→Paraformer"`），让用户清楚当前结果使用了哪种处理方式；
 - 对于同一份录音文件，用户可以切换模式重新转写，对比效果。
 
 **系统行为：**
@@ -323,18 +323,18 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
   音频解码 → 标准化(原L0) → GTCRN 降噪 → 带通滤波 → 脉冲抑制 → Paraformer ASR → 标点恢复
   ```
 
-  - **增强链路与标准链路的区别**：标准链路为 `标准化 → GTCRN 降噪 → Paraformer ASR`；增强链路在 GTCRN 降噪后额外增加两级处理：
+  - **增强链路与标准链路的区别**：标准链路为 `标准化 → Paraformer ASR`（GTCRN 按 `denoise_enabled` 配置可选，默认关闭）；增强链路在 GTCRN 降噪后额外增加两级处理：
     - 带通滤波（300Hz–3.4kHz，scipy FIR 滤波器，匹配广播语音主能量带——FM / 中波 AM 解调后音频均适用）；
     - 脉冲噪声抑制（scipy 中值滤波，压制信号劣化导致的脉冲噪声：FM 弱信号爆音、中波 AM 天电干扰噼啪声）；
-    - 这两级仅在 `enhanced` 或 `auto` 判定为高噪声时启用；干净音频跳过。
-  - **统一 AudioProcessor**：实时与文件转写统一使用同一实例（AudioProcessor，内部封装标准化 + GTCRN 降噪 + Paraformer 非流式识别 + CT-Transformer 标点恢复）。标准链路与增强链路的区别仅在于是否启用增强级（BPF+MEDFILT），**全部处理始终由 AudioProcessor 完成**。
+    - 这两级仅在 `model=enhanced` 时启用；干净音频跳过。
+  - **统一 AudioProcessor**：实时与文件转写统一使用同一实例（AudioProcessor，内部封装标准化 +（按 `denoise_enabled` 可选）GTCRN 降噪 + Paraformer 非流式识别 + CT-Transformer 标点恢复）。标准链路与增强链路的区别仅在于是否启用增强级（BPF+MEDFILT），**全部处理始终由 AudioProcessor 完成**。
 
 - **自适应链路选择（`auto` 模式，由 AudioRouter 完成）：**
   - 对解码后的音频做噪声分析（信噪比 SNR 估计、噪声功率谱密度估计）；
   - SNR 低于阈值（默认 10dB）时，**自动启用 GTCRN 降噪**（不启用 BPF+MEDFILT 增强级——消融实测增强级在噪声场景平均 CER +0.07~+0.08 大幅有害）；增强级（BPF+MEDFILT）仅由 `model=enhanced` 手动启用，适用于已知的高噪声广播录音（FM / AM 解调音频）。
   - 判定结果在响应中通过 `preprocess_applied` 字段回显（如 `"l0"` 或 `"l0+enhanced"`），并通过 `model_applied` 字段回显链路选择结果。
 
-- **增强链路降级容错**：带通滤波或脉冲抑制依赖缺失时（scipy 不可用），增强链路降级回标准链路（标准化 → 降噪 → ASR），不阻塞转写。
+- **增强链路降级容错**：带通滤波或脉冲抑制依赖缺失时（scipy 不可用），增强链路降级回标准链路（标准化 → Paraformer ASR，GTCRN 按 `denoise_enabled` 可选），不阻塞转写。
 
 - **与 §2.3 的兼容性**：
   - 增强链路仅作用于文件转写（REQ-2.3），增强级（BPF+MEDFILT）不进实时路径（REQ-2.2；实时链路自身的噪声鲁棒化见 §2.9，VAD 先跑在固定数值归一后的帧上 + AudioProcessor 统一处理）；
@@ -357,7 +357,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 > 状态：已实现（代码完成：`asr/preprocess.py` 的 BPF+MEDFILT，由 AudioProcessor `transcribe(enhanced=True)` 内部调用；**待目标机装模型后完成转写实测**）。本节定义增强预处理的行为与启用条件，具体实现见技术设计文档。
 
-**解决的问题：** 标准链路（标准化+GTCRN+Paraformer）对广播录音（FM / 中波 AM）中的带外噪声（<300Hz 或 >3.4kHz）和脉冲噪声（噼啪声/爆音）压制不足，需要额外两级处理。
+**解决的问题：** 标准链路（标准化+Paraformer，GTCRN 按 `denoise_enabled` 可选）对广播录音（FM / 中波 AM）中的带外噪声（<300Hz 或 >3.4kHz）和脉冲噪声（噼啪声/爆音）压制不足，需要额外两级处理。
 
 **作用范围：** 仅作用于文件转写增强链路（§2.7，`model=enhanced` 或 `auto` 判定高噪声时），由 AudioProcessor 内部按 `enhanced` 参数启用。实时路径 VAD 先跑在固定数值归一后的帧上、人声结束后整段由 AudioProcessor 统一处理，不走此链路。
 
@@ -383,7 +383,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 **降级与容错：**
 
-- scipy 不可用时，跳过带通滤波和脉冲抑制，降级回标准链路（标准化+GTCRN+Paraformer），仅打 `warning` 日志，不阻断主流程；
+- scipy 不可用时，跳过带通滤波和脉冲抑制，降级回标准链路（标准化+Paraformer，GTCRN 按 `denoise_enabled` 可选），仅打 `warning` 日志，不阻断主流程；
 - 仅解码本身失败才返回 `400`（与 §2.3 一致）。
 
 ---
@@ -401,9 +401,9 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 1. **唤醒后实时识别准确率下降**——噪声被转写为垃圾字符混入结果；
 2. **说话结束判定不可靠**——环境噪声导致能量检测误判（说话中途被截断，或永不判停只能靠 30 秒超时兜底）。
 
-**与 §2.7/§2.8 的关系：** §2.7/§2.8 解决**文件转写**路径的高噪声问题（预处理增强级）；本需求把降噪能力引入**实时链路**，与文件转写共用同一 AudioProcessor（Paraformer 非流式识别 + GTCRN 降噪 + 标点恢复）。预处理增强级（BPF+MEDFILT）仅作用于文件转写，实时路径 VAD 先跑在固定数值归一后的帧上、人声结束后整段由 AudioProcessor 统一降噪。
+**与 §2.7/§2.8 的关系：** §2.7/§2.8 解决**文件转写**路径的高噪声问题（预处理增强级）；本需求把降噪能力引入**实时链路**，与文件转写共用同一 AudioProcessor（Paraformer 非流式识别 +（按 `denoise_enabled` 可选）GTCRN 降噪 + 标点恢复）。预处理增强级（BPF+MEDFILT）仅作用于文件转写，实时路径 VAD 先跑在固定数值归一后的帧上、人声结束后整段由 AudioProcessor 统一处理（降噪按 `denoise_enabled` 配置）。
 
-**目标架构说明：** 实时路径的预处理链（VAD 检测 + 整段缓冲）由 **AudioRouter** 分派（来源 mic），**VAD 直接处理固定数值归一（int16→float32）后的音频帧**（SileroVAD 自身噪声鲁棒，无需先降噪；不做自适应音量归一），人声结束后的整段音频由 **AudioProcessor** 统一做 OfflineSpeechDenoiser 降噪 + Paraformer 识别 + 标点恢复。详见技术设计文档 §3.6/§3.8。
+**目标架构说明：** 实时路径的预处理链（VAD 检测 + 整段缓冲）由 **AudioRouter** 分派（来源 mic），**VAD 直接处理固定数值归一（int16→float32）后的音频帧**（SileroVAD 自身噪声鲁棒，无需先降噪；不做自适应音量归一），人声结束后的整段音频由 **AudioProcessor** 统一处理（标准化 + 按 `denoise_enabled` 可选的 OfflineSpeechDenoiser 降噪 + Paraformer 识别 + 标点恢复）。详见技术设计文档 §3.6/§3.8。
 
 **用户能做什么：**
 
@@ -413,7 +413,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 **系统行为：**
 
 - **VAD 先跑在固定数值归一后的帧上**：麦克风音频帧不经过逐帧降噪，直接由 **AudioRouter** 分派到实时预处理链 → `SileroVAD`（sherpa-onnx）逐帧检测人声，判定用户是否说完。VAD 自身噪声鲁棒，无需先降噪；输入做固定 int16→float32 数值归一，不做自适应音量归一（保持响度稳定，判定更准）。
-- **人声结束后整段降噪**：VAD 判定人声结束后，整段缓冲音频一次性送入 **AudioProcessor**，由内部 `OfflineSpeechDenoiser`（sherpa-onnx GTCRN 模型）整段降噪，再送入 Paraformer 非流式识别。降噪对用户完全透明。**实时和文件路径统一使用 OfflineSpeechDenoiser，不再需要 OnlineSpeechDenoiser 逐帧降噪**。
+- **人声结束后整段处理（降噪按 `denoise_enabled`）**：VAD 判定人声结束后，整段缓冲音频一次性送入 **AudioProcessor**，由内部 `OfflineSpeechDenoiser`（sherpa-onnx GTCRN 模型）按 `denoise_enabled` 配置整段降噪（默认关闭则直接识别），再送入 Paraformer 非流式识别。**实时和文件路径统一使用 OfflineSpeechDenoiser，不再需要 OnlineSpeechDenoiser 逐帧降噪**。
 - **降噪默认关闭（配置 `denoise_enabled`）**：实时与文件路径共用 AudioProcessor，`denoise_enabled=false`（默认）时整段不做 GTCRN 降噪、直接识别；嘈杂环境可在配置中开启。
 - **非流式整句识别**：整段识别由 **AudioProcessor** 完成，使用**非流式 Paraformer**（`OfflineRecognizer.from_paraformer`），与文件转写共用同一引擎。唤醒后 VAD 缓冲整段音频，判定说话结束后一次性送入 AudioProcessor 输出完整文字。`asr_partial` 通道保留但不再推送逐字增量（最终结果整句推送）。
 - **VAD 判停**：引入帧级语音活动检测模型替代原有能量检测，判定用户是否说完。VAD 模型（sherpa-onnx SileroVAD 或 TenVAD）约 2MB，纯 CPU 推理。
@@ -545,7 +545,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | 字段 | 类型 | 取值 | 默认 | 说明 |
 |:-----|:-----|:-----|:-----|:-----|
 | `preprocess` | 字符串 | `auto` / `none` | `auto` | 预处理级别：`auto`=AudioProcessor 内部执行标准化（默认）；`none`=跳过标准化直送识别（调用方需自行保证音频为 16kHz 单声道） |
-| `model` | 字符串（可选） | `auto` / `enhanced` / `standard` | `auto` | 识别链路选择（见 §2.7）：`auto`=由 AudioRouter 自动分析噪声水平选择链路；`enhanced`=强制增强链路（标准化→降噪→BPF→MEDFILT→ASR）；`standard`=强制标准链路（标准化→降噪→ASR） |
+| `model` | 字符串（可选） | `auto` / `enhanced` / `standard` | `auto` | 识别链路选择（见 §2.7）：`auto`=由 AudioRouter 自动分析噪声水平选择链路；`enhanced`=强制增强链路（标准化→降噪→BPF→MEDFILT→ASR）；`standard`=强制标准链路（标准化→ASR，GTCRN 按 `denoise_enabled` 可选） |
 | `language` | 字符串（可选） | `zh` 等 | `zh` | 识别语言（预留，当前模型为中文） |
 | `keep` | 字符串（可选） | `true` / `false` | `false` | 是否持久化原始录音文件：`false`=转写完即弃（默认，不落盘）；`true`=转写后将原始文件保存到 `uploads/` 目录，供后续复核/重转。仅 `service` 调用方通常需要，详见下方「文件保存策略」 |
 
@@ -559,7 +559,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | 单文件大小上限 | `25 MB`（26214400 字节） | 返回 `413` |
 
 **服务端处理顺序（内部固定，目标架构）：**
-`解码（miniaudio/soundfile）` → `AudioProcessor.transcribe()`（内部：标准化 → GTCRN 降噪 → [BPF→MEDFILT]（仅增强链路）→ Paraformer ASR → 标点恢复）。
+`解码（miniaudio/soundfile）` → `AudioProcessor.transcribe()`（内部：标准化 → [GTCRN 降噪（按 `denoise_enabled`/denoise 参数可选）] → [BPF→MEDFILT]（仅增强链路）→ Paraformer ASR → 标点恢复）。
 预处理任一级失败或依赖缺失时**降级跳过该级**并打 `warning`，不中断主流程；仅解码本身失败才返回 `400`。
 
 **文件保存策略（默认即弃 + `keep` 显式落盘）：**
@@ -694,7 +694,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 自定义中文唤醒词（文本配置）；
 - 录音文件 Web 上传转文字；
 - 唤醒后实时语音转文字；
-- **AudioProcessor 统一音频处理器**（已实现，`asr/processor.py`）：封装输入标准化 + GTCRN 降噪 + Paraformer 非流式识别 + 标点恢复，实时与文件转写共用同一实例、同一套代码；
+- **AudioProcessor 统一音频处理器**（已实现，`asr/processor.py`）：封装输入标准化 +（按 `denoise_enabled` 可选）GTCRN 降噪 + Paraformer 非流式识别 + 标点恢复，实时与文件转写共用同一实例、同一套代码；
 - **AudioRouter 预处理策略路由**（已实现，`asr/router.py`）：根据输入来源（mic/file）和 `model` 参数（auto/standard/enhanced）决定是否启用增强链路，最终汇聚到 AudioProcessor；
 - **高噪声广播录音增强转写（§2.7，新增，已实现）**：AudioProcessor 增强链路（标准化 + GTCRN 降噪 + 带通滤波 + 脉冲抑制 + Paraformer ASR），适用于 FM / 中波 AM 广播录音；
 - **预处理增强级（带通滤波 + 脉冲抑制）（§2.8，新增，已实现）**：在 GTCRN 降噪后新增带通滤波和脉冲抑制，为增强链路提供广播专项处理（FM / 中波 AM）；
@@ -748,7 +748,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 ### AC-2.2.1 实时转写流程【已实现】
 <!-- wiki-meta: id=AC-2.2.1 | status=implemented | source=main.py(_on_wakeword_detected/_main_loop/_finalize_listening),web/server.py(/ws/asr) | links=REQ-2.2,REQ-2.4,REQ-2.6,TC-2.2.1 -->
 
-- 唤醒后进入 listening，缓冲音频 + 后续音频送识别引擎（**现行（REQ-2.9 已落地）**：VAD 判停后整段送 AudioProcessor 统一降噪 + Paraformer 非流式整句识别；重构前为 Zipformer 流式逐帧，见 git 历史）；
+- 唤醒后进入 listening，缓冲音频 + 后续音频送识别引擎（**现行（REQ-2.9 已落地）**：VAD 判停后整段送 AudioProcessor 统一处理（降噪按 `denoise_enabled` 可选）+ Paraformer 非流式整句识别；重构前为 Zipformer 流式逐帧，见 git 历史）；
 - **增量输出**（预留通道，实际场景为整句输出）：最终识别结果通过 `WS /ws/asr` 推送 `asr_result`；`asr_partial` 通道保留但不推送（REQ-2.9 落地后不再有逐字增量）；
 - 静音结束输出最终文字，通过 IPC 广播 `final_text`，同时 `WS /ws/asr` 桥接推送 `asr_result`；
 - **Web 呈现（形态 B）**：聆听中期间状态灯旁实时显示当前识别结果，本句结束后文字沉淀到「💬 实时转写」历史卡片；前端仅消费 `/ws/asr`，不轮询 `/api/status`；
@@ -762,7 +762,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - 非 MP3/WAV 格式（按扩展名 / `content-type` 判定）返回 `415`，且不尝试解码；
 - 单文件超过 25 MB（26214400 字节）返回 `413`，且不读取文件内容；
 - 校验顺序为「格式 → 大小 → 解码」，即格式与大小校验发生在读取/解码之前；
-- **当前实现（目标架构）**：解码 → AudioProcessor 统一处理（标准化（原 L0）+ GTCRN 降噪 + [增强级 BPF+MEDFILT] + Paraformer 非流式识别 + 标点恢复）；`preprocess` 参数支持 `auto`/`none`（`l0`/`l0l1` 已废弃——L0 标准化并入 AudioProcessor，选 l0/l0l1 返回 `422`）；
+- **当前实现（目标架构）**：解码 → AudioProcessor 统一处理（标准化（原 L0）+（按 `denoise_enabled` 可选）GTCRN 降噪 + [增强级 BPF+MEDFILT] + Paraformer 非流式识别 + 标点恢复）；`preprocess` 参数支持 `auto`/`none`（`l0`/`l0l1` 已废弃——L0 标准化并入 AudioProcessor，选 l0/l0l1 返回 `422`）；
 - **目标架构变更（已落地）**：noisereduce 替换为 AudioProcessor 统一降噪（GTCRN）；L0 标准化并入 AudioProcessor（去静音裁剪）；预处理仅剩增强链路的 BPF+MEDFILT，全部处理由 AudioProcessor 完成；
 - 预处理任一级失败或依赖缺失时**降级跳过**并打 `warning`，不中断；仅解码失败返回 `400`；
 - **外部服务接口**：支持 `source=service` 与 `preprocess` 参数。取值 `auto`/`none`；`model` 参数（`auto`/`standard`/`enhanced`，见 AC-2.7.1）。非法取值返回 `422`；`preprocess=none` 与 `model=enhanced` 互斥（422，技术设计 §3.8.2）；响应含 `preprocess_applied` 与 `model_applied` 字段回显实际生效级别与链路；
@@ -793,7 +793,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - `model=enhanced` 时启用增强链路（AudioProcessor：标准化 + GTCRN 降噪 + 带通滤波 + 脉冲抑制 + Paraformer），`preprocess_applied` 返回 `l0+enhanced`，`model_applied` 返回 `enhanced`；
 - `model=auto` 时系统自动分析噪声水平：SNR < 阈值（默认 10dB）时启用 GTCRN 降噪（不启用增强级），`model_applied` 回显 `standard`；响应中回显实际生效值；
 - 响应体含 `model_applied` 字段（`standard`/`enhanced`），回显实际生效的识别链路；
-- 增强链路依赖缺失时（scipy 不可用）降级回标准链路（标准化+GTCRN+Paraformer），不阻塞主流程，仅打 `warning` 日志。
+- 增强链路依赖缺失时（scipy 不可用）降级回标准链路（标准化+Paraformer，GTCRN 按 `denoise_enabled` 可选），不阻塞主流程，仅打 `warning` 日志。
 
 ### AC-2.7.2 增强链路结果可观测【已实现（实测待目标机）】
 <!-- wiki-meta: id=AC-2.7.2 | status=implemented | source=web/frontend/src/components/TranscribeCard.vue,web/server.py | links=REQ-2.7 -->
