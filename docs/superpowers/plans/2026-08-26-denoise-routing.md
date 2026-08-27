@@ -137,10 +137,16 @@ AC-2.9.1 首条，在"降噪后 CER 增量 ≤5 个百分点"后追加：
 | file | auto | SNR 分析后选择 | SNR < 阈值（默认 10dB）→ 启用 GTCRN（不启用增强级）；否则 l0 直识 |
 ```
 
-§3.8.3「SNR 分析」算法描述，将"取前 0.5s 作为噪声基底参考（假设开头为纯噪声段）"替换为：
+§3.8.3「SNR 分析」算法描述，将编号 2 整条：
 
 ```
-2. 分帧（20ms/帧）计算各帧 RMS，取整段帧 RMS 的 10% 分位数作为噪声电平 `noise_rms`（替代原"前 0.5s"假设——真实音频开头即语音导致原算法失真，2026-08 实测正常样本被算出 −63dB）；
+2. 取前 0.5s 作为噪声基底参考（假设开头为纯噪声段），计算其 RMS 作为噪声电平 `noise_rms`；若无语音段可参考，回退到整段低分位；
+```
+
+替换为：
+
+```
+2. 分帧（20ms/帧）计算各帧 RMS，取整段帧 RMS 的 10% 分位数作为噪声电平 `noise_rms`（替代原"前 0.5s"假设——真实音频开头即语音导致原算法失真，2026-08 实测正常样本被算出 −63dB）；`noise_rms ≥ total_rms` 时视为无噪声基底，按高 SNR（40dB）处理；
 ```
 
 §3.8.3 判定一条，将 `snr_db < snr_threshold`（默认 15dB，配置见 §5 `audio_router.snr_threshold`）→ 增强链路 替换为：
@@ -202,8 +208,13 @@ from asr.preprocess import estimate_snr_db
 
 
 def _sine(sr=16000, sec=2.0, freq=440.0, amp=0.1):
-    t = np.arange(int(sr * sec)) / sr
-    return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float32)
+    """0.5s 正弦 + 1.5s 静音（模拟"语音+停顿"结构；纯正弦无静音帧会使
+    分位数噪声估计把信号当噪声，故测试样本必须含静音段）"""
+    n = int(sr * sec)
+    t = np.arange(n) / sr
+    sig = amp * np.sin(2 * np.pi * freq * t)
+    sig[int(sr * 0.5):] = 0.0
+    return sig.astype(np.float32)
 
 
 def _add_noise(clean, noise_amp):
@@ -214,12 +225,12 @@ def _add_noise(clean, noise_amp):
 
 def test_clean_sine_high_snr():
     snr = estimate_snr_db(_sine(), 16000)
-    assert snr > 20.0, f"干净正弦应高 SNR，实际 {snr:.1f}dB"
+    assert snr > 20.0, f"干净正弦（含静音段）应高 SNR，实际 {snr:.1f}dB"
 
 
 def test_noisy_sine_low_snr():
     clean = _sine()
-    noisy = _add_noise(clean, noise_amp=0.05)  # 噪声 RMS 约 0.05 >> 信号 0.07
+    noisy = _add_noise(clean, noise_amp=0.05)  # 噪声 RMS 0.05，信号 RMS 0.05
     snr = estimate_snr_db(noisy, 16000)
     assert snr < 15.0, f"强噪正弦应低 SNR，实际 {snr:.1f}dB"
 
@@ -268,6 +279,9 @@ def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
     frame_rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-9)
     noise_rms = float(np.percentile(frame_rms, 10))  # 低分位帧 = 噪声基底
     total_rms = float(np.sqrt(np.mean(x ** 2) + 1e-9))
+    if noise_rms >= total_rms:
+        # 无噪声基底（分位数估计≈整段能量，如纯信号）：按高 SNR 处理，防病态
+        return 40.0
     signal_rms = float(np.sqrt(max(total_rms ** 2 - noise_rms ** 2, 1e-9)))
     return 20.0 * np.log10(signal_rms / noise_rms)
 ```
