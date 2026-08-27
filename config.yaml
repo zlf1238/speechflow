@@ -21,9 +21,10 @@ sherpa:
     denoiser_model: models/denoiser-gtcrn/model.onnx  # GTCRN 降噪模型（AudioProcessor 内部 OfflineSpeechDenoiser 使用，可选）
     vad_model: models/vad/silero_vad.onnx     # Silero VAD 模型（VAD 判停使用，可选）
     punctuation_model: models/punct-zh/model.onnx     # 标点模型（OfflinePunctuation 使用，可选，缺失降级无标点）
+    denoise_enabled: false                            # GTCRN 降噪默认关闭（消融实测：干净场景平均有害 +0.034，仅带 BGM 有益）
   audio_router:
     default_model: auto                       # auto/standard/enhanced（AudioRouter 路由决策）
-    snr_threshold: 15                         # SNR 阈值（dB）：低于则视为噪声环境走增强级
+    snr_threshold: 10                         # SNR 阈值（dB）：低于则 auto 模式启用 GTCRN 降噪（不再走增强级）
     snr_analysis_enabled: true                # 是否启用 SNR 分析（false 时直接用 default_model）
 
 wake_word:

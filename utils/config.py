@@ -39,12 +39,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "denoiser_model": "models/denoiser-gtcrn/model.onnx",
             "vad_model": "models/vad/silero_vad.onnx",
             "punctuation_model": "models/punct-zh/model.onnx",
+            # 2026-08：GTCRN 降噪默认关闭（消融实测干净场景有害 +0.034）；
+            # standard/auto 链路按此开关，enhanced 链路强制降噪不受影响。
+            "denoise_enabled": False,
         },
         "audio_router": {
             # REQ-2.9 路由配置：default_model=auto/standard/enhanced；
             # snr_threshold 低于则视为噪声环境（走增强级）。
             "default_model": "auto",
-            "snr_threshold": 15,
+            "snr_threshold": 10,
             "snr_analysis_enabled": True,
         },
     },
