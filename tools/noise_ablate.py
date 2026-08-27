@@ -16,6 +16,7 @@ import argparse
 import base64
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -69,6 +70,9 @@ def cer(ref: str, hyp: str) -> float:
 # ---------------------------------------------------------------------------
 def fetch_ref(path: Path) -> str:
     import httpx
+    api_key = os.environ.get("DASHSCOPE_API_KEY")  # 百炼 API Key（环境变量提供，禁止硬编码）
+    if not api_key:
+        raise RuntimeError("请设置环境变量 DASHSCOPE_API_KEY（百炼 API Key）")
     b64 = base64.b64encode(path.read_bytes()).decode()
     body = {
         "model": "qwen3-asr-flash",
@@ -76,7 +80,6 @@ def fetch_ref(path: Path) -> str:
             {"type": "input_audio", "input_audio": {"data": f"data:audio/wav;base64,{b64}", "format": "wav"}},
             {"type": "text", "text": ""}]}],
     }
-    api_key = "sk-3cc0eaa940a644058cb5ff4339105f82"
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     with httpx.Client(trust_env=False, timeout=120) as client:
         resp = client.post("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",

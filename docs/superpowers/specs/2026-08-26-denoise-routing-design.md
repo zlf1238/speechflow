@@ -130,6 +130,9 @@ sherpa:
 
 ## 8. 复现命令
 
+复现需设置环境变量 `DASHSCOPE_API_KEY`（百炼 API Key）：`export DASHSCOPE_API_KEY=sk-...`
+（获取参考文本的 `--stage ref`（eval_zh_asr.py）与 `--refs-only`（noise_ablate.py）步骤必需）。
+
 ```bash
 python tools/eval_zh_asr.py --stage ref      # 参考文本（samples/zh）
 python tools/ablate_zh_asr.py                # 4 链路消融（samples/zh）

@@ -36,7 +36,7 @@ OUT_DIR = ROOT / "tools" / "eval_zh_results"
 REFS_JSON = OUT_DIR / "refs.json"
 REPORT_JSON = OUT_DIR / "report.json"
 
-API_KEY = os.environ.get("DASHSCOPE_API_KEY", "sk-3cc0eaa940a644058cb5ff4339105f82")
+API_KEY = os.environ.get("DASHSCOPE_API_KEY")  # 百炼 API Key（必须经环境变量提供，禁止硬编码）
 MODEL_REF = os.environ.get("REF_MODEL", "qwen3-asr-flash")
 API_URL = "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
 
@@ -98,6 +98,8 @@ def fetch_ref(path: Path) -> str:
     """调用百炼 qwen3-asr-flash 获取参考文本（带标点）。"""
     import httpx
 
+    if not API_KEY:
+        raise RuntimeError("请设置环境变量 DASHSCOPE_API_KEY（百炼 API Key）")
     b64 = base64.b64encode(path.read_bytes()).decode()
     body = {
         "model": MODEL_REF,
