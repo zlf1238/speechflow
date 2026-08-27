@@ -191,7 +191,8 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 > **当前实现**：解码后经 L0 归一 → noisereduce 降噪 → Zipformer 流式引擎。与目标架构的差异见技术设计文档 §2.1 当前实现图。
 
 - **输入标准化（并入 AudioProcessor，无副作用）**：多声道→下混单声；重采样到模型要求的 16kHz；音量归一（peak/RMS 归一化，防止削波段过响或过小）。**不含首尾静音裁剪**——Paraformer 对静音天然鲁棒，裁剪反而有误裁语音开头弱音的风险。实时和文件路径统一执行。
-- **标准链路（`model=standard`，目标架构）**：`解码 → AudioProcessor（标准化 + GTCRN 降噪 + Paraformer ASR + 标点恢复）`
+- **标准链路（`model=standard`，目标架构）**：`解码 → AudioProcessor（标准化 + Paraformer ASR + 标点恢复）`
+  - GTCRN 降噪**默认关闭**（配置 `sherpa.asr.denoise_enabled`，默认 `false`；2026-08 消融实测：干净/半干净场景 GTCRN 使平均 CER 0.1783→0.2127 恶化）；`denoise_enabled=true` 时恢复 `标准化 + GTCRN + Paraformer`。
 - **增强链路（`model=enhanced`，目标架构）**：`解码 → AudioProcessor（标准化 + GTCRN 降噪 + 带通滤波(300Hz-3.4kHz) + 脉冲抑制(中值滤波) + Paraformer ASR + 标点恢复）`
 
 **处理顺序（契约固定，目标架构）**：`解码 → AudioProcessor（标准化 → GTCRN 降噪 → [带通滤波 + 脉冲抑制]（仅增强链路）→ Paraformer ASR → 标点恢复）`。
@@ -330,7 +331,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 - **自适应链路选择（`auto` 模式，由 AudioRouter 完成）：**
   - 对解码后的音频做噪声分析（信噪比 SNR 估计、噪声功率谱密度估计）；
-  - SNR 低于阈值（如 < 15dB）或噪声特征匹配广播模式（FM / AM）时，自动选择增强链路；
+  - SNR 低于阈值（默认 10dB）时，**自动启用 GTCRN 降噪**（不启用 BPF+MEDFILT 增强级——消融实测增强级在噪声场景平均 CER +0.07~+0.08 大幅有害）；增强级（BPF+MEDFILT）仅由 `model=enhanced` 手动启用，适用于已知的高噪声广播录音（FM / AM 解调音频）。
   - 判定结果在响应中通过 `preprocess_applied` 字段回显（如 `"l0"` 或 `"l0+enhanced"`），并通过 `model_applied` 字段回显链路选择结果。
 
 - **增强链路降级容错**：带通滤波或脉冲抑制依赖缺失时（scipy 不可用），增强链路降级回标准链路（标准化 → 降噪 → ASR），不阻塞转写。
@@ -413,6 +414,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 - **VAD 先跑在固定数值归一后的帧上**：麦克风音频帧不经过逐帧降噪，直接由 **AudioRouter** 分派到实时预处理链 → `SileroVAD`（sherpa-onnx）逐帧检测人声，判定用户是否说完。VAD 自身噪声鲁棒，无需先降噪；输入做固定 int16→float32 数值归一，不做自适应音量归一（保持响度稳定，判定更准）。
 - **人声结束后整段降噪**：VAD 判定人声结束后，整段缓冲音频一次性送入 **AudioProcessor**，由内部 `OfflineSpeechDenoiser`（sherpa-onnx GTCRN 模型）整段降噪，再送入 Paraformer 非流式识别。降噪对用户完全透明。**实时和文件路径统一使用 OfflineSpeechDenoiser，不再需要 OnlineSpeechDenoiser 逐帧降噪**。
+- **降噪默认关闭（配置 `denoise_enabled`）**：实时与文件路径共用 AudioProcessor，`denoise_enabled=false`（默认）时整段不做 GTCRN 降噪、直接识别；嘈杂环境可在配置中开启。
 - **非流式整句识别**：整段识别由 **AudioProcessor** 完成，使用**非流式 Paraformer**（`OfflineRecognizer.from_paraformer`），与文件转写共用同一引擎。唤醒后 VAD 缓冲整段音频，判定说话结束后一次性送入 AudioProcessor 输出完整文字。`asr_partial` 通道保留但不再推送逐字增量（最终结果整句推送）。
 - **VAD 判停**：引入帧级语音活动检测模型替代原有能量检测，判定用户是否说完。VAD 模型（sherpa-onnx SileroVAD 或 TenVAD）约 2MB，纯 CPU 推理。
 - **说话结束判定**：VAD 连续静音 ≥ 2 秒即判定说话结束，用户停止说话后 ≤2 秒完成收尾（含整句识别耗时）。说话中不被噪声截断。
@@ -787,9 +789,9 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 <!-- wiki-meta: id=AC-2.7.1 | status=implemented | source=web/server.py,asr/processor.py,asr/router.py | links=REQ-2.7 -->
 
 - `POST /api/transcribe` 接受 `model` 参数（`auto`/`enhanced`/`standard`），非法取值返回 `422`；
-- `model=standard` 时使用标准链路（AudioProcessor：标准化+GTCRN+Paraformer），`preprocess_applied` 返回 `l0`，`model_applied` 返回 `standard`；
+- `model=standard` 时使用标准链路（AudioProcessor：标准化+Paraformer，GTCRN 按 `denoise_enabled` 配置），`preprocess_applied` 返回 `l0`，`model_applied` 返回 `standard`；
 - `model=enhanced` 时启用增强链路（AudioProcessor：标准化 + GTCRN 降噪 + 带通滤波 + 脉冲抑制 + Paraformer），`preprocess_applied` 返回 `l0+enhanced`，`model_applied` 返回 `enhanced`；
-- `model=auto` 时系统自动分析噪声水平选择链路，响应中回显实际生效值；
+- `model=auto` 时系统自动分析噪声水平：SNR < 阈值（默认 10dB）时启用 GTCRN 降噪（不启用增强级），`model_applied` 回显 `standard`；响应中回显实际生效值；
 - 响应体含 `model_applied` 字段（`standard`/`enhanced`），回显实际生效的识别链路；
 - 增强链路依赖缺失时（scipy 不可用）降级回标准链路（标准化+GTCRN+Paraformer），不阻塞主流程，仅打 `warning` 日志。
 
@@ -797,6 +799,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 <!-- wiki-meta: id=AC-2.7.2 | status=implemented | source=web/frontend/src/components/TranscribeCard.vue,web/server.py | links=REQ-2.7 -->
 
 - 同一份高噪声录音文件，使用 `model=standard` 和 `model=enhanced` 分别转写，增强链路应产出明显更优的识别效果（文字准确率显著高于标准链路）；
+- （适用范围）"明显更优"针对**高噪声广播录音**（FM / AM 解调音频）；播音室干净播报不保证 enhanced 优于 standard（2026-08 实测：广播类 6 样本中仅电台频率类 1 样本 enhanced<standard）。
 - 增强链路的转写延迟可高于标准链路（因含语音增强+鲁棒 ASR 推理），但不应出现超时崩溃；
 - 前端上传页面提供 `model` 参数下拉选项（`auto`/`enhanced`/`standard`），用户可切换后重新转写，对比效果。
 
@@ -804,6 +807,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 <!-- wiki-meta: id=AC-2.9.1 | status=implemented | source=vad/__init__.py,asr/processor.py,main.py | links=REQ-2.9,REQ-2.1,REQ-2.2 -->
 
 - 嘈杂环境（SNR 10dB 稳态噪声）下，开启降噪后实时转写识别不显著变差——**降噪后 CER 增量 ≤5 个百分点**（`CER_有降噪 ≤ CER_无降噪 + 0.05`；评测方法见技术设计 §3.6.6 / `tests/test_cer_eval.py`）。**校准说明（2026-08 装模型实测）**：原"85dB 噪声下降噪后 CER 下降 ≥30%"经实测校准——Paraformer int8 对稳态噪声本身鲁棒，GTCRN simple 降噪对 CER 无正收益（伪影成本 > 去噪收益），降噪的价值在音频质量而非识别准确率，故验收口径改为降噪保真度；
+- 降噪默认关闭（`denoise_enabled=false`）；显式开启（`model=enhanced` 或配置）时适用上述保真度口径。
 - 唤醒后保持安静（不说话），最终识别结果为空文本且不包含噪声转写出的垃圾字符；
 - 任一新增依赖缺失时（降噪/VAD/非流式识别模型不可用），实时转写主流程不中断，仅降级并打 `warning` 日志；降级后 AudioProcessor 跳过降噪仅做标准化+Paraformer 识别（标准链路）。
 

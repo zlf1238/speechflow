@@ -563,7 +563,7 @@ flowchart TB
 | 成员 | 模型 | 说明 |
 |:-----|:-----|:-----|
 | 输入标准化（原 L0） | 纯 numpy 逻辑 | `transcribe()` 第一步：多声道下混、重采样 16kHz、归一化 float32 [-1,1]（无静音裁剪）。实时和文件共用，保证送入 sherpa-onnx 的音频满足输入契约 |
-| 降噪 | `OfflineSpeechDenoiser`（GTCRN，`models/denoiser-gtcrn/model.onnx`） | **唯一降噪方式**，实时（VAD 缓冲整段后）和文件（解码后）共用，整段降噪。选型论证见 [音频链路详解 §7](../对外讲解/06-音频链路详解.md) |
+| 降噪 | `OfflineSpeechDenoiser`（GTCRN，`models/denoiser-gtcrn/model.onnx`） | **唯一降噪方式**，实时（VAD 缓冲整段后）和文件（解码后）共用，整段降噪。选型论证见 [音频链路详解 §7](../对外讲解/06-音频链路详解.md)（2026-08 修订：`denoise_enabled` 配置默认 false，standard/auto 链路不降噪；enhanced 链路强制降噪。消融与噪声补测证据见 设计决策记录 新条目） |
 | 增强级 | `asr/preprocess.py::enhanced_preprocess`（BPF→MEDFILT） | `enhanced=True` 时启用；输入必须是标准化后的 16kHz 单声道 PCM（否则滤波器参数错位，见 §3.7）；仅文件路径可能启用，实时恒 `False` |
 | 识别 | `OfflineRecognizer.from_paraformer`（`models/paraformer-zh/`） | 非流式引擎，两条路径共用 |
 | 标点 | `OfflinePunctuation`（`models/punct-zh/`） | 缺失时降级 |
@@ -738,6 +738,8 @@ result = recognizer.get_result(stream)  # str 或 result.text（按版本）
 
 **判定**：`CER_有降噪 ≤ CER_无降噪 + 0.05`（降噪后 CER 增量 ≤5 个百分点，即"降噪不显著损害识别"）即通过 AC-2.9.1（校准后）。
 
+- **2026-08 真实场景扩展校准**：NoiseX-92 真实噪声（babble/factory/white/pink/volvo）× SNR 5/10/15dB × 16 干净语音 = 240 组合实测：GTCRN 在 SNR 5-10dB 的 babble/factory/volvo/pink 上有小幅正收益（CER −0.01~−0.02），white 噪声与 SNR≥15dB 时有害（+0.007~+0.032）；BPF+MEDFILT 增强级在所有噪声场景大幅有害（+0.04~+0.13）。据此 GTCRN 改为场景化启用（`denoise_enabled` / auto 低 SNR），增强级仅 `model=enhanced`。
+
 ### 3.7 增强级预处理实现（asr/preprocess.py）【已实现 + REQ-2.8 扩展】
 
 > **在目标架构中的定位**：BPF + MEDFILT 是 AudioProcessor 的 `transcribe(enhanced=True)` 内部的可选子步骤（见 §3.6 处理顺序第 ③ 步），**由 AudioProcessor 内部调用** `enhanced_preprocess()`，**不是** ROUTER 分派的外部独立处理链。`asr/preprocess.py` 仅提供该子函数的实现。
@@ -845,7 +847,7 @@ class AudioRouter:
 | mic | 忽略 | 实时链（非增强） | 麦克风音频始终走：语音活动检测 → 整段缓冲 → 统一识别。检测跑在固定数值归一后的帧上，人声结束后整段送统一识别（标准化+降噪+识别） |
 | file | standard | 标准链路 | AudioProcessor（标准化+降噪+识别，不启用 BPF+MEDFILT） |
 | file | enhanced | 增强链路 | AudioProcessor（标准化+降噪+识别 + BPF→MEDFILT） |
-| file | auto | SNR 分析后选择 | 低噪声走标准，高噪声走增强 |
+| file | auto | SNR 分析后选择 | SNR < 阈值（默认 10dB）→ 启用 GTCRN（不启用增强级）；否则 l0 直识 |
 
 > **`preprocess` 与 `model` 互斥约束（实现必读）**：增强级要求输入为**标准化后的 16kHz 单声道 PCM**（§3.7 参数采样率耦合），而 `preprocess="none"` 跳过标准化——因此 **`preprocess="none"` 与 `model="enhanced"` 互斥**：同时出现时强制 `enhanced=false`（按 standard 处理），或在 API 层直接 422。默认 `preprocess="auto"`（=强制标准化）时两者兼容。
 
@@ -856,11 +858,11 @@ class AudioRouter:
    - **输入**：`route(source="file", model="auto", pcm=decoded_pcm)` 传入的**解码后原始 PCM**（未标准化）。SNR 分析在标准化之前做，因为此时才能反映文件真实噪声水平；标准化（音量归一）会改变电平，使 SNR 失真。
    - **算法（新增 `estimate_snr_db(pcm, sr) -> float`，放在 `asr/preprocess.py`）**：对 PCM 做能量分析估算信噪比（dB）：
      1. 将 PCM 归一化到 float32 [-1,1]（int16 除以 32768）；
-     2. 取前 0.5s 作为噪声基底参考（假设开头为纯噪声段），计算其 RMS 作为噪声电平 `noise_rms`；若无语音段可参考，回退到整段低分位；
+     2. 分帧（20ms/帧）计算各帧 RMS，取整段帧 RMS 的 10% 分位数作为噪声电平 `noise_rms`（替代原"前 0.5s"假设——真实音频开头即语音导致原算法失真，2026-08 实测正常样本被算出 −63dB）；`noise_rms ≥ total_rms` 时视为无噪声基底，按高 SNR（40dB）处理；
      3. 计算整段 RMS 作为信号+噪声电平 `total_rms`；
      4. 估算信号 RMS：`signal_rms ≈ sqrt(max(total_rms² - noise_rms², 1e-9))`（能量相减）；
      5. `snr_db = 20 * log10(signal_rms / noise_rms)`。
-   - **判定**：`snr_db < snr_threshold`（默认 15dB，配置见 §5 `audio_router.snr_threshold`）→ 增强链路；否则标准链路。
+   - **判定**：`snr_db < snr_threshold`（默认 10dB，配置见 §5 `audio_router.snr_threshold`）→ 启用 GTCRN 降噪（`RoutingResult.denoise=True`，`enhanced=False`）；否则 l0 直识。增强级（BPF+MEDFILT）仅在 `model=enhanced` 时启用。
    - **注意**：现有 `_estimate_noise_ratio`（噪声帧占比 0~1）**语义不同**，不可直接当 SNR 用；可复用其噪声帧判定思路，但必须按上述算法输出 dB 值。
 3. **降级**：model 参数非法时回退 `default_model`（默认 auto）；SNR 分析失败（pcm 为空/异常）时回退标准链路。`default_model` 由 `sherpa.audio_router.default_model` 配置注入。
    - **决策闭环（实现必读）**：`model="auto"` 且 `snr_analysis_enabled=false` 时**不执行 SNR 分析，直接回退标准链路**（`chain="standard"`、`enhanced=false`）；`model` 非法回退 `default_model`——当 `default_model="auto"` 时等价于走 auto 决策（若此时 `snr_analysis_enabled=false` 则同上回退标准链路），**不会死循环**。
