@@ -78,9 +78,11 @@ class AudioProcessor:
 
     def __init__(self, model_dir: str, denoiser_model: Optional[str] = None,
                  punct_model_path: Optional[str] = None,
-                 router: Optional = None):
+                 router: Optional = None,
+                 denoise_enabled: bool = False):
         self._model_dir = model_dir
         self._router = router  # 本任务仅存储；任务 11 transcribe_bytes 用它决策 enhanced
+        self._denoise_enabled = denoise_enabled  # 2026-08：GTCRN 降噪默认关闭
         # 降噪初始化失败一律降级为 None（transcribe 跳过降噪，不崩溃）
         try:
             self._denoiser = self._create_denoiser(denoiser_model)
@@ -176,17 +178,24 @@ class AudioProcessor:
             return text
 
     def transcribe(self, pcm: np.ndarray, sr: int, enhanced: bool = False,
-                   normalize: bool = True) -> dict:
-        """统一识别入口（本阶段实现标准化+ASR+标点，降噪/增强后续接入）"""
+                   normalize: bool = True, denoise: Optional[bool] = None) -> dict:
+        """统一识别入口（本阶段实现标准化+ASR+标点，降噪/增强后续接入）
+
+        denoise 三态（2026-08）：
+          - enhanced=True 时强制降噪（增强链路契约含 GTCRN）；
+          - 否则 denoise 显式传值优先；
+          - 否则按 __init__ 的 denoise_enabled 配置默认（默认 False = l0 直识）。
+        """
         duration = len(pcm) / sr if sr else 0.0
         # ① 标准化
         preprocess_applied = "none"
         if normalize:
             pcm, sr = _normalize_pcm(pcm, sr)
             preprocess_applied = "l0"
-        # ② 降噪（normalize=False 时 pcm 为调用方原始输入，不保证
-        # 1-D float32@16000，不满足 run 契约，降噪跳过）
-        if self._denoiser is not None and normalize:
+        # ② 降噪（denoise 决策：enhanced 强制 > 显式参数 > 配置默认；
+        # normalize=False 时 pcm 为调用方原始输入，不满足 run 契约，降噪跳过）
+        use_denoise = True if enhanced else (self._denoise_enabled if denoise is None else denoise)
+        if self._denoiser is not None and normalize and use_denoise:
             try:
                 denoised = self._denoiser.run(pcm, 16000)  # run(samples, sample_rate) -> DenoisedAudio
                 # 1.13.4 实证：DenoisedAudio.samples 为 list——转 ndarray，保证后续步骤契约

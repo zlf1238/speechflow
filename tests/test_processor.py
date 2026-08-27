@@ -134,3 +134,64 @@ def test_transcribe_enhanced_applies_bpf_medfilt(monkeypatch):
     result = ap.transcribe(np.zeros(16000, dtype=np.int16), 16000, enhanced=True)
     assert result["preprocess_applied"] == "l0+enhanced"
     assert len(calls) == 1
+
+
+class FakeDenoiser:
+    """记录调用的假降噪器（返回原样 samples）"""
+    def __init__(self):
+        self.calls = 0
+
+    def run(self, pcm, sr):
+        self.calls += 1
+        return type("D", (), {"samples": list(pcm.astype(np.float32))})()
+
+
+@pytest.fixture
+def processor_with_denoiser(monkeypatch):
+    """带假降噪器的 AudioProcessor（recognizer/punct stub）"""
+    import asr.processor as p
+    monkeypatch.setattr(p.AudioProcessor, "_create_recognizer", lambda self: StubRecognizer())
+    monkeypatch.setattr(p.AudioProcessor, "_create_punct",
+                        lambda self, punct_model_path=None: StubPunct())
+    ap = p.AudioProcessor(model_dir="models/paraformer-zh",
+                          denoiser_model="models/denoiser-gtcrn/model.onnx")
+    ap._denoiser = FakeDenoiser()
+    return ap
+
+
+def test_denoise_disabled_by_default(processor_with_denoiser):
+    ap = processor_with_denoiser
+    ap.transcribe(np.zeros(16000, dtype=np.int16), 16000)
+    assert ap._denoiser.calls == 0
+
+
+def test_denoise_enabled_config(monkeypatch):
+    import asr.processor as p
+    monkeypatch.setattr(p.AudioProcessor, "_create_recognizer", lambda self: StubRecognizer())
+    monkeypatch.setattr(p.AudioProcessor, "_create_punct",
+                        lambda self, punct_model_path=None: StubPunct())
+    ap = p.AudioProcessor(model_dir="models/paraformer-zh",
+                          denoiser_model="models/denoiser-gtcrn/model.onnx",
+                          denoise_enabled=True)
+    ap._denoiser = FakeDenoiser()
+    ap.transcribe(np.zeros(16000, dtype=np.int16), 16000)
+    assert ap._denoiser.calls == 1
+
+
+def test_denoise_param_overrides_config(processor_with_denoiser):
+    ap = processor_with_denoiser  # denoise_enabled=False
+    ap.transcribe(np.zeros(16000, dtype=np.int16), 16000, denoise=True)
+    assert ap._denoiser.calls == 1
+
+
+def test_enhanced_forces_denoise(processor_with_denoiser):
+    ap = processor_with_denoiser  # denoise_enabled=False
+    ap.transcribe(np.zeros(16000, dtype=np.int16), 16000, enhanced=True)
+    assert ap._denoiser.calls == 1
+
+
+def test_denoise_not_applied_when_normalize_false(processor_with_denoiser):
+    """normalize=False 时降噪跳过（输入契约不满足），即使 denoise 强制"""
+    ap = processor_with_denoiser
+    ap.transcribe(np.zeros(16000, dtype=np.int16), 16000, denoise=True, normalize=False)
+    assert ap._denoiser.calls == 0
