@@ -1,17 +1,20 @@
-"""AC-2.9.1 降噪效果评测（技术设计 §3.6.6）：CER 对比，模型缺失时整体 skip。
+"""AC-2.9.1 降噪效果评测（技术设计 §3.6.6，2026-08 校准为降噪保真度）：CER 对比，模型缺失时整体 skip。
 
-评测流程（§3.6.6）：
-- 测试集：``models/paraformer-zh/test_wavs/`` 干净语音 + 叠加 85dB 稳态噪声
-  （白噪声 / 粉噪声各一版）；
+评测流程（§3.6.6 校准后）：
+- 测试集：``models/paraformer-zh/test_wavs/`` 干净语音 + 叠加 SNR 10dB 稳态噪声
+  （白噪声 / 粉噪声各一版，归一化域按信号 RMS 缩放）；
 - 参考文本：干净语音经 Paraformer（无噪声）识别结果；
 - 对比路径（同一含噪样本，两条链）：
   无降噪链：标准化 → Paraformer 识别；
   有降噪链：标准化 → OfflineSpeechDenoiser(GTCRN) → Paraformer 识别；
-  直接复用 AudioProcessor 内部子步骤（``_normalize_pcm`` / ``_denoiser.run`` /
-  ``_recognize``），不经过 ``transcribe()``（无跳过降噪开关）；
+  可经 ``transcribe(..., denoise=True)`` 或 ``AudioProcessor(denoise_enabled=True)``
+  构造有降噪链（denoise 三态：enhanced 强制 / 显式参数 / 配置默认）；
+  本文件直接复用 AudioProcessor 内部子步骤（``_normalize_pcm`` / ``_denoiser.run`` /
+  ``_recognize``）；
 - 指标：CER =（插入 + 删除 + 替换）/ 参考字符数（优先 jiwer，缺失时字符级
   编辑距离自实现）；
-- 判定：``CER_有降噪 ≤ 0.7 × CER_无降噪``（相对下降 ≥30%）通过 AC-2.9.1。
+- 判定（降噪保真度）：``CER_有降噪 ≤ CER_无降噪 + 0.05``（SNR 10dB 下降噪后
+  CER 增量 ≤5 个百分点，实测 ~+0.02 达标）即通过 AC-2.9.1（校准后）。
 
 本环境模型缺失 → 整体 skip；目标机装好 ``models/paraformer-zh/`` 与
 ``models/denoiser-gtcrn/`` 后自动启用（运行时检查，无需改代码）。

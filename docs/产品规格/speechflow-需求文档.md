@@ -118,14 +118,14 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 
 > **REQ-2.9（已实现）落地说明**：实时识别引擎已切换为**非流式整句识别**（VAD 先跑在固定数值归一后的帧上切句 → 人声结束后整段送 AudioProcessor 统一处理（降噪按 `denoise_enabled` 可选）+识别），`asr_partial` 通道保留但不再推送逐字增量（推送粒度改为整句 `final_text` 单次）。事件通道、事件类型与字段定义**完全不变**，前端消费方式零改动。详见 §2.9。
 
-> **目标架构变更**：实时路径与文件路径的标准化/降噪/ASR/标点统一封装为 **AudioProcessor** 组件，全系统只有一个音频处理实例。**VAD 先跑在固定数值归一后的帧上**（SileroVAD 自身噪声鲁棒，无需先降噪；不做自适应音量归一，保持响度稳定），人声结束后的整段音频由 AudioProcessor 统一做标准化 + OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复。两条路径的预处理链（实时：VAD 检测 + 整段缓冲；文件：仅增强链路 BPF+MEDFILT 可选）由 **AudioRouter** 根据输入来源和参数分派。详见技术设计文档 §3.6/§3.8。
+> **目标架构变更**：实时路径与文件路径的标准化/降噪/ASR/标点统一封装为 **AudioProcessor** 组件，全系统只有一个音频处理实例。**VAD 先跑在固定数值归一后的帧上**（SileroVAD 自身噪声鲁棒，无需先降噪；不做自适应音量归一，保持响度稳定），人声结束后的整段音频由 AudioProcessor 统一处理（标准化 + 按 `denoise_enabled` 可选的 OfflineSpeechDenoiser 整段降噪 + Paraformer 识别 + 标点恢复）。两条路径的预处理链（实时：VAD 检测 + 整段缓冲；文件：仅增强链路 BPF+MEDFILT 可选）由 **AudioRouter** 根据输入来源和参数分派。详见技术设计文档 §3.6/§3.8。
 
 唤醒词触发后，系统进入「录音转写」状态：
 
 > **以下正文描述已落地的目标架构行为（REQ-2.9，已实现；现行实现即此行为，见上文状态行）。**
 
-- 将唤醒前 3 秒的缓冲音频 + 唤醒后的持续音频，经 **VAD 帧级检测（跑在固定数值归一后的帧上）** 缓冲整段后，一并送入统一 **AudioProcessor**（OfflineSpeechDenoiser 降噪 + `OfflineRecognizer.from_paraformer` 识别 + 标点恢复），不做逐帧流式解码；
-- **VAD 先跑、降噪后做**：麦克风音频帧不经过逐帧降噪，直接由 VAD 检测人声（SileroVAD 自身噪声鲁棒，输入做固定 int16→float32 数值归一、不做自适应音量归一）；VAD 判定人声结束后，整段缓冲音频一次性送入 AudioProcessor 做整段降噪，降噪对用户透明；
+- 将唤醒前 3 秒的缓冲音频 + 唤醒后的持续音频，经 **VAD 帧级检测（跑在固定数值归一后的帧上）** 缓冲整段后，一并送入统一 **AudioProcessor**（标准化 + 按 `denoise_enabled` 可选的 OfflineSpeechDenoiser 降噪 + `OfflineRecognizer.from_paraformer` 识别 + 标点恢复），不做逐帧流式解码；
+- **VAD 先跑、整段处理**：麦克风音频帧不经过逐帧降噪，直接由 VAD 检测人声（SileroVAD 自身噪声鲁棒，输入做固定 int16→float32 数值归一、不做自适应音量归一）；VAD 判定人声结束后，整段缓冲音频一次性送入 AudioProcessor 统一处理（GTCRN 按 `denoise_enabled` 配置可选，默认关闭则直接识别），对用户透明；
 - **VAD 驱动判停**：以帧级语音活动检测替代原有能量检测，判定用户说完后一次性输出整句识别结果；
 - 说话结束后输出完整文字，通过 IPC 广播 `final_text` 事件，并由 `WS /ws/asr` 桥接为 `asr_result` 事件（字段定义见 §3.2）；
 - 识别完成后回到待唤醒状态（`idle`）。
@@ -394,7 +394,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 <!-- 使用场景：麦克风环境嘈杂或设备质量较差时，实时转写识别率下降，需降噪处理；本项目为 demo 场景，最终识别结果发给其他系统，无需逐字展示。 -->
 <!-- 行为边界：作用于实时链路（§2.1 唤醒 + §2.2 实时转写 + §2.6 状态回落）；不改变既有对外契约（HTTP/IPC 字段与错误码保持不变）。 -->
 
-> 状态：已实现（代码完成：VAD 判停 + Paraformer 非流式整句识别 + AudioProcessor 统一降噪；**待目标机装模型后完成 CER/转写实测**）。本节定义产品行为与外部可观测指标，内部实现方案见技术设计文档。
+> 状态：已实现（代码完成：VAD 判停 + Paraformer 非流式整句识别 + AudioProcessor 统一处理（降噪按 `denoise_enabled` 可选）；**待目标机装模型后完成 CER/转写实测**）。本节定义产品行为与外部可观测指标，内部实现方案见技术设计文档。
 
 **解决的问题：** 现有实时链路在嘈杂环境或麦克风质量较差时，存在以下问题：
 
@@ -698,7 +698,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 - **AudioRouter 预处理策略路由**（已实现，`asr/router.py`）：根据输入来源（mic/file）和 `model` 参数（auto/standard/enhanced）决定是否启用增强链路，最终汇聚到 AudioProcessor；
 - **高噪声广播录音增强转写（§2.7，新增，已实现）**：AudioProcessor 增强链路（标准化 + GTCRN 降噪 + 带通滤波 + 脉冲抑制 + Paraformer ASR），适用于 FM / 中波 AM 广播录音；
 - **预处理增强级（带通滤波 + 脉冲抑制）（§2.8，新增，已实现）**：在 GTCRN 降噪后新增带通滤波和脉冲抑制，为增强链路提供广播专项处理（FM / 中波 AM）；
-- **实时链路降噪与非流式整句识别（§2.9，新增，已实现）**：VAD 先跑在固定数值归一后的帧上切句 + AudioProcessor 统一标准化/降噪/识别（OfflineSpeechDenoiser + Paraformer 非流式 ASR）。
+- **实时链路降噪与非流式整句识别（§2.9，新增，已实现）**：VAD 先跑在固定数值归一后的帧上切句 + AudioProcessor 统一标准化/（按 `denoise_enabled` 可选）降噪/识别（OfflineSpeechDenoiser + Paraformer 非流式 ASR）。
 
 **不在范围（已决策移除）：**
 
@@ -722,7 +722,7 @@ speechflow 是一个在 **Windows 台式机（纯 CPU）** 上 **7×24 小时运
 | 配置精简（阈值/分数固化为代码常量） | 技术设计 §5 | ✅ 已实现（config.yaml 仅 5 行，threshold/score 已移除） |
 | 高噪声广播录音增强转写（GTCRN+带通+脉冲抑制+Paraformer，FM / 中波 AM） | §2.7、§3.1 | ✅ 已实现（`asr/processor.py` + `asr/router.py` + `model` 参数；实测待目标机装模型） |
 | 预处理增强级（带通滤波+脉冲抑制） | §2.8 | ✅ 已实现（`asr/preprocess.py` enhanced_preprocess，AudioProcessor 内部调用；实测待目标机） |
-| 实时链路降噪与非流式整句识别（VAD 先跑 + AudioProcessor 统一降噪识别） | §2.9 | ✅ 已实现（`vad/` + `asr/processor.py` + 15s 超时 + 回落冷却方案 B；CER/转写实测待目标机装模型） |
+| 实时链路降噪（按 `denoise_enabled` 可选）与非流式整句识别（VAD 先跑 + AudioProcessor 统一处理识别） | §2.9 | ✅ 已实现（`vad/` + `asr/processor.py` + 15s 超时 + 回落冷却方案 B；CER/转写实测待目标机装模型） |
 
 ---
 

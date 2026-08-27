@@ -55,7 +55,7 @@ def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
     noise_rms = float(np.percentile(frame_rms, 10))  # 低分位帧 = 噪声基底
     total_rms = float(np.sqrt(np.mean(x ** 2) + 1e-9))
     if noise_rms >= total_rms:
-        # 无噪声基底（分位数估计≈整段能量，如纯信号）：按高 SNR 处理，防病态
-        return 40.0
+        # 无噪声基底（分位数估计≈整段能量，如纯信号）：按高 SNR 处理，防病态（与空/短输入统一 inf）
+        return float("inf")
     signal_rms = float(np.sqrt(max(total_rms ** 2 - noise_rms ** 2, 1e-9)))
     return 20.0 * np.log10(signal_rms / noise_rms)
