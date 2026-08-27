@@ -23,7 +23,7 @@
 
 ---
 
-### 任务 1：文档修订（需求 AC + 技术设计 + 决策记录）
+### Task 1：文档修订（需求 AC + 技术设计 + 决策记录）
 
 **文件：**
 - 修改：`docs/产品规格/speechflow-需求文档.md`
@@ -185,7 +185,7 @@ git commit -m "docs: 修订降噪/路由链路口径（GTCRN 场景化启用 + a
 
 ---
 
-### 任务 2：修复 `estimate_snr_db`（低分位数噪声基底）
+### Task 2：修复 `estimate_snr_db`（低分位数噪声基底）
 
 **文件：**
 - 修改：`asr/preprocess.py:37-52`（`estimate_snr_db`）
@@ -300,7 +300,7 @@ git commit -m "fix: estimate_snr_db 改用整段帧RMS低分位数作噪声基�
 
 ---
 
-### 任务 3：配置键 `sherpa.asr.denoise_enabled`
+### Task 3：配置键 `sherpa.asr.denoise_enabled`
 
 **文件：**
 - 修改：`utils/config.py:34-42`（`DEFAULT_CONFIG` 的 `sherpa.asr`）
@@ -393,7 +393,7 @@ git commit -m "feat: 新增配置 sherpa.asr.denoise_enabled（GTCRN 降噪默�
 
 ---
 
-### 任务 4：AudioProcessor `denoise_enabled` 开关 + `denoise` 三态参数
+### Task 4：AudioProcessor `denoise_enabled` 开关 + `denoise` 三态参数
 
 **文件：**
 - 修改：`asr/processor.py:79-92`（`__init__`）、`asr/processor.py:178-215`（`transcribe`）
@@ -536,7 +536,7 @@ git commit -m "feat: AudioProcessor 降噪三态（enhanced强制/显式参数/�
 
 ---
 
-### 任务 5：AudioRouter auto 决策更新（低 SNR → 只开 GTCRN）
+### Task 5：AudioRouter auto 决策更新（低 SNR → 只开 GTCRN）
 
 **文件：**
 - 修改：`asr/router.py:19-25`（`RoutingResult`）、`asr/router.py:39-70`（`route`）
@@ -667,7 +667,7 @@ git commit -m "feat: auto 路由低SNR只启用GTCRN（RoutingResult.denoise）�
 
 ---
 
-### 任务 6：main.py 接线 `denoise_enabled`
+### Task 6：main.py 接线 `denoise_enabled`
 
 **文件：**
 - 修改：`main.py:174-189`（`_init_asr`）
@@ -717,7 +717,7 @@ git commit -m "feat: main.py 接线 denoise_enabled 配置（AudioProcessor 构�
 
 ---
 
-### 任务 7：全量验证与报告更新
+### Task 7：全量验证与报告更新
 
 **文件：**
 - 修改：`docs/测试验证/语音识别准确率评测报告.md`（追加变更后结果）
