@@ -45,3 +45,8 @@ def test_int16_input_handled():
     pcm16 = (clean * 32767).astype(np.int16)
     snr = estimate_snr_db(pcm16, 16000)
     assert snr > 20.0
+
+
+def test_short_input_no_crash():
+    """<20ms 短输入不崩溃，按高 SNR 处理"""
+    assert estimate_snr_db(np.zeros(100, dtype=np.int16), 16000) == 40.0

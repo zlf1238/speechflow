@@ -49,6 +49,8 @@ def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
     else:
         x = x / 32768.0
     frame_len = max(int(0.02 * sr), 1)          # 20ms 帧
+    if len(x) < frame_len:
+        return 40.0  # 短输入无噪声基底可估计，按高 SNR 处理（与防病态一致）
     n_frames = max(len(x) // frame_len, 1)
     frames = x[: n_frames * frame_len].reshape(n_frames, frame_len)
     frame_rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-9)
