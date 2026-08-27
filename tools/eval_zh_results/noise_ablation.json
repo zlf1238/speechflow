@@ -1,0 +1,3033 @@
+{
+  "noises": [
+    "babble",
+    "factory1",
+    "white",
+    "pink",
+    "volvo"
+  ],
+  "snrs": [
+    5.0,
+    10.0,
+    15.0
+  ],
+  "summary": {
+    "babble@5.0dB": {
+      "l0": 0.177,
+      "l0+gtcrn": 0.166,
+      "l0+enhanced": 0.3085,
+      "l0+gtcrn+enhanced": 0.3345,
+      "delta_gtcrn": -0.011,
+      "delta_enh": 0.1315,
+      "delta_full": 0.1575
+    },
+    "babble@10.0dB": {
+      "l0": 0.1187,
+      "l0+gtcrn": 0.1141,
+      "l0+enhanced": 0.2402,
+      "l0+gtcrn+enhanced": 0.1793,
+      "delta_gtcrn": -0.0046,
+      "delta_enh": 0.1215,
+      "delta_full": 0.0606
+    },
+    "babble@15.0dB": {
+      "l0": 0.1027,
+      "l0+gtcrn": 0.1109,
+      "l0+enhanced": 0.1763,
+      "l0+gtcrn+enhanced": 0.1598,
+      "delta_gtcrn": 0.0082,
+      "delta_enh": 0.0736,
+      "delta_full": 0.0571
+    },
+    "factory1@5.0dB": {
+      "l0": 0.2535,
+      "l0+gtcrn": 0.2346,
+      "l0+enhanced": 0.334,
+      "l0+gtcrn+enhanced": 0.3774,
+      "delta_gtcrn": -0.0189,
+      "delta_enh": 0.0805,
+      "delta_full": 0.1239
+    },
+    "factory1@10.0dB": {
+      "l0": 0.1359,
+      "l0+gtcrn": 0.1369,
+      "l0+enhanced": 0.2243,
+      "l0+gtcrn+enhanced": 0.2011,
+      "delta_gtcrn": 0.001,
+      "delta_enh": 0.0884,
+      "delta_full": 0.0652
+    },
+    "factory1@15.0dB": {
+      "l0": 0.1032,
+      "l0+gtcrn": 0.1291,
+      "l0+enhanced": 0.1835,
+      "l0+gtcrn+enhanced": 0.1578,
+      "delta_gtcrn": 0.0259,
+      "delta_enh": 0.0803,
+      "delta_full": 0.0546
+    },
+    "white@5.0dB": {
+      "l0": 0.2252,
+      "l0+gtcrn": 0.2538,
+      "l0+enhanced": 0.3304,
+      "l0+gtcrn+enhanced": 0.331,
+      "delta_gtcrn": 0.0286,
+      "delta_enh": 0.1052,
+      "delta_full": 0.1058
+    },
+    "white@10.0dB": {
+      "l0": 0.1291,
+      "l0+gtcrn": 0.1606,
+      "l0+enhanced": 0.2149,
+      "l0+gtcrn+enhanced": 0.2208,
+      "delta_gtcrn": 0.0315,
+      "delta_enh": 0.0858,
+      "delta_full": 0.0917
+    },
+    "white@15.0dB": {
+      "l0": 0.1123,
+      "l0+gtcrn": 0.1191,
+      "l0+enhanced": 0.167,
+      "l0+gtcrn+enhanced": 0.1741,
+      "delta_gtcrn": 0.0068,
+      "delta_enh": 0.0547,
+      "delta_full": 0.0618
+    },
+    "pink@5.0dB": {
+      "l0": 0.2104,
+      "l0+gtcrn": 0.1978,
+      "l0+enhanced": 0.3126,
+      "l0+gtcrn+enhanced": 0.2964,
+      "delta_gtcrn": -0.0126,
+      "delta_enh": 0.1022,
+      "delta_full": 0.086
+    },
+    "pink@10.0dB": {
+      "l0": 0.1449,
+      "l0+gtcrn": 0.1492,
+      "l0+enhanced": 0.2189,
+      "l0+gtcrn+enhanced": 0.2119,
+      "delta_gtcrn": 0.0043,
+      "delta_enh": 0.074,
+      "delta_full": 0.067
+    },
+    "pink@15.0dB": {
+      "l0": 0.1049,
+      "l0+gtcrn": 0.1281,
+      "l0+enhanced": 0.1743,
+      "l0+gtcrn+enhanced": 0.1579,
+      "delta_gtcrn": 0.0232,
+      "delta_enh": 0.0694,
+      "delta_full": 0.053
+    },
+    "volvo@5.0dB": {
+      "l0": 0.0953,
+      "l0+gtcrn": 0.0847,
+      "l0+enhanced": 0.1457,
+      "l0+gtcrn+enhanced": 0.1151,
+      "delta_gtcrn": -0.0106,
+      "delta_enh": 0.0504,
+      "delta_full": 0.0198
+    },
+    "volvo@10.0dB": {
+      "l0": 0.0914,
+      "l0+gtcrn": 0.0823,
+      "l0+enhanced": 0.1348,
+      "l0+gtcrn+enhanced": 0.1215,
+      "delta_gtcrn": -0.0091,
+      "delta_enh": 0.0434,
+      "delta_full": 0.0301
+    },
+    "volvo@15.0dB": {
+      "l0": 0.0847,
+      "l0+gtcrn": 0.0852,
+      "l0+enhanced": 0.1342,
+      "l0+gtcrn+enhanced": 0.1224,
+      "delta_gtcrn": 0.0005,
+      "delta_enh": 0.0495,
+      "delta_full": 0.0377
+    }
+  },
+  "rows": [
+    {
+      "file": "1.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.1875,
+        "l0+gtcrn+enhanced": 0.1562
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0625,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.25,
+        "l0+gtcrn+enhanced": 0.1562
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0625,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.125,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0938,
+        "l0+enhanced": 0.1562,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0625,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.1562,
+        "l0+gtcrn+enhanced": 0.0938
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0625,
+        "l0+gtcrn": 0.125,
+        "l0+enhanced": 0.1875,
+        "l0+gtcrn+enhanced": 0.0938
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.125,
+        "l0+gtcrn": 0.1875,
+        "l0+enhanced": 0.2188,
+        "l0+gtcrn+enhanced": 0.1875
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0938,
+        "l0+enhanced": 0.2188,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.1562,
+        "l0+gtcrn+enhanced": 0.0938
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.125,
+        "l0+gtcrn": 0.125,
+        "l0+enhanced": 0.1875,
+        "l0+gtcrn+enhanced": 0.1875
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.1875,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0625,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.25,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.1562,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.125,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "1.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "来，哥哥再给你唱首歌。浩儿，哎呦，把伴奏给我放起来。放就放嘛，还要夺人家钩子。",
+      "cer": {
+        "l0": 0.0938,
+        "l0+gtcrn": 0.0625,
+        "l0+enhanced": 0.125,
+        "l0+gtcrn+enhanced": 0.125
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3571,
+        "l0+gtcrn": 0.3929,
+        "l0+enhanced": 0.5,
+        "l0+gtcrn+enhanced": 0.5357
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.3929,
+        "l0+gtcrn+enhanced": 0.4286
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.3571,
+        "l0+gtcrn+enhanced": 0.3929
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3571,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.4286,
+        "l0+gtcrn+enhanced": 0.4286
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.4286,
+        "l0+gtcrn+enhanced": 0.4286
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.3214,
+        "l0+gtcrn+enhanced": 0.3929
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.2857,
+        "l0+enhanced": 0.5,
+        "l0+gtcrn+enhanced": 0.4643
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.5357,
+        "l0+gtcrn+enhanced": 0.3571
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.2857,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.3929,
+        "l0+gtcrn+enhanced": 0.3929
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.5357,
+        "l0+gtcrn+enhanced": 0.3571
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.3214,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.5,
+        "l0+gtcrn+enhanced": 0.3929
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.2857,
+        "l0+gtcrn": 0.3214,
+        "l0+enhanced": 0.3571,
+        "l0+gtcrn+enhanced": 0.3929
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.2857,
+        "l0+gtcrn": 0.2857,
+        "l0+enhanced": 0.3214,
+        "l0+gtcrn+enhanced": 0.2857
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.2857,
+        "l0+gtcrn": 0.2857,
+        "l0+enhanced": 0.2857,
+        "l0+gtcrn+enhanced": 0.2857
+      }
+    },
+    {
+      "file": "10.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "其言曰：“士大夫以其见闻之广，而各有说偏，自有乎丹砂者，有乎良剂者。”",
+      "cer": {
+        "l0": 0.2857,
+        "l0+gtcrn": 0.2857,
+        "l0+enhanced": 0.2857,
+        "l0+gtcrn+enhanced": 0.2857
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.1111,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.1667,
+        "l0+gtcrn+enhanced": 0.0556
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.1111,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.1111,
+        "l0+gtcrn+enhanced": 0.1667
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0556
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.1667,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.2222,
+        "l0+gtcrn+enhanced": 0.0556
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0556,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.1111,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.1111,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "11.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "据说有网友坐飞机的时候呢，广播全程播报。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0833,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0417,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0417,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0417,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "12.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "溃疡两周以上都应该及时就医。据了解啊，小云平时呢都喜欢吃比较烫的饭菜，也喜欢吃麻辣烫、火锅之类的高温食物。",
+      "cer": {
+        "l0": 0.0208,
+        "l0+gtcrn": 0.0208,
+        "l0+enhanced": 0.0208,
+        "l0+gtcrn+enhanced": 0.0208
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.069,
+        "l0+enhanced": 0.1724,
+        "l0+gtcrn+enhanced": 0.3103
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.0345,
+        "l0+enhanced": 0.2069,
+        "l0+gtcrn+enhanced": 0.2069
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1034,
+        "l0+gtcrn": 0.0345,
+        "l0+enhanced": 0.2069,
+        "l0+gtcrn+enhanced": 0.1724
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1034,
+        "l0+gtcrn": 0.2414,
+        "l0+enhanced": 0.1724,
+        "l0+gtcrn+enhanced": 0.3793
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.1034,
+        "l0+enhanced": 0.1379,
+        "l0+gtcrn+enhanced": 0.2069
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.069,
+        "l0+enhanced": 0.1379,
+        "l0+gtcrn+enhanced": 0.1724
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1724,
+        "l0+gtcrn": 0.1724,
+        "l0+enhanced": 0.2069,
+        "l0+gtcrn+enhanced": 0.3448
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1034,
+        "l0+gtcrn": 0.1724,
+        "l0+enhanced": 0.2414,
+        "l0+gtcrn+enhanced": 0.2414
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1034,
+        "l0+gtcrn": 0.1034,
+        "l0+enhanced": 0.2414,
+        "l0+gtcrn+enhanced": 0.2069
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.2414,
+        "l0+gtcrn": 0.1724,
+        "l0+enhanced": 0.2414,
+        "l0+gtcrn+enhanced": 0.2759
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1379,
+        "l0+gtcrn": 0.1034,
+        "l0+enhanced": 0.1724,
+        "l0+gtcrn+enhanced": 0.3103
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.1034,
+        "l0+gtcrn": 0.0345,
+        "l0+enhanced": 0.1379,
+        "l0+gtcrn+enhanced": 0.1724
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.069,
+        "l0+enhanced": 0.1379,
+        "l0+gtcrn+enhanced": 0.1379
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.069,
+        "l0+enhanced": 0.1379,
+        "l0+gtcrn+enhanced": 0.1379
+      }
+    },
+    {
+      "file": "13.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "绝佳好位置，好像我被看到了，就问你敢不敢进来吧，你。一套带走猪脚亮。",
+      "cer": {
+        "l0": 0.069,
+        "l0+gtcrn": 0.069,
+        "l0+enhanced": 0.1724,
+        "l0+gtcrn+enhanced": 0.1379
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.1429,
+        "l0+gtcrn+enhanced": 0.1429
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.1429,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0714,
+        "l0+gtcrn": 0.1429,
+        "l0+enhanced": 0.2857,
+        "l0+gtcrn+enhanced": 0.2857
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0714,
+        "l0+gtcrn": 0.0714,
+        "l0+enhanced": 0.1429,
+        "l0+gtcrn+enhanced": 0.0714
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0714,
+        "l0+gtcrn": 0.0714,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0714,
+        "l0+gtcrn": 0.1429,
+        "l0+enhanced": 0.2857,
+        "l0+gtcrn+enhanced": 0.0714
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.1429,
+        "l0+gtcrn": 0.1429,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.1429,
+        "l0+gtcrn": 0.1429,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0714,
+        "l0+gtcrn": 0.1429,
+        "l0+enhanced": 0.2143,
+        "l0+gtcrn+enhanced": 0.2143
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.1429,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.1429,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0714,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "14.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "两岸猿声啼不住，有家难回车里住。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0714,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.3939,
+        "l0+gtcrn": 0.4242,
+        "l0+enhanced": 0.6667,
+        "l0+gtcrn+enhanced": 0.5455
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.2727,
+        "l0+gtcrn": 0.303,
+        "l0+enhanced": 0.4242,
+        "l0+gtcrn+enhanced": 0.303
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.2727,
+        "l0+gtcrn": 0.2727,
+        "l0+enhanced": 0.303,
+        "l0+gtcrn+enhanced": 0.3333
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.3939,
+        "l0+gtcrn": 0.5455,
+        "l0+enhanced": 0.5455,
+        "l0+gtcrn+enhanced": 0.7273
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.3636,
+        "l0+gtcrn": 0.303,
+        "l0+enhanced": 0.3333,
+        "l0+gtcrn+enhanced": 0.4545
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.2121,
+        "l0+gtcrn": 0.2727,
+        "l0+enhanced": 0.303,
+        "l0+gtcrn+enhanced": 0.4242
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.3939,
+        "l0+gtcrn": 0.4848,
+        "l0+enhanced": 0.697,
+        "l0+gtcrn+enhanced": 0.6667
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.2424,
+        "l0+gtcrn": 0.303,
+        "l0+enhanced": 0.4545,
+        "l0+gtcrn+enhanced": 0.4545
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.2121,
+        "l0+gtcrn": 0.303,
+        "l0+enhanced": 0.2424,
+        "l0+gtcrn+enhanced": 0.3333
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.3636,
+        "l0+gtcrn": 0.4545,
+        "l0+enhanced": 0.6364,
+        "l0+gtcrn+enhanced": 0.5758
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.3333,
+        "l0+gtcrn": 0.3636,
+        "l0+enhanced": 0.3636,
+        "l0+gtcrn+enhanced": 0.5758
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.2727,
+        "l0+gtcrn": 0.3939,
+        "l0+enhanced": 0.3333,
+        "l0+gtcrn+enhanced": 0.3333
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.1818,
+        "l0+gtcrn": 0.1515,
+        "l0+enhanced": 0.2424,
+        "l0+gtcrn+enhanced": 0.1818
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.1515,
+        "l0+gtcrn": 0.1515,
+        "l0+enhanced": 0.2121,
+        "l0+gtcrn+enhanced": 0.2121
+      }
+    },
+    {
+      "file": "15.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "杨大人一律就退还，会再要求以官租货币来补助这个差额。天宝年间，杨慎矜转任。",
+      "cer": {
+        "l0": 0.1515,
+        "l0+gtcrn": 0.1515,
+        "l0+enhanced": 0.2121,
+        "l0+gtcrn+enhanced": 0.2424
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.2609,
+        "l0+gtcrn": 0.2609,
+        "l0+enhanced": 0.4783,
+        "l0+gtcrn+enhanced": 0.6087
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1739,
+        "l0+gtcrn": 0.1304,
+        "l0+enhanced": 0.4348,
+        "l0+gtcrn+enhanced": 0.3478
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1739,
+        "l0+gtcrn": 0.1304,
+        "l0+enhanced": 0.2609,
+        "l0+gtcrn+enhanced": 0.3913
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.6087,
+        "l0+gtcrn": 0.5217,
+        "l0+enhanced": 0.6957,
+        "l0+gtcrn+enhanced": 0.8261
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1739,
+        "l0+gtcrn": 0.2609,
+        "l0+enhanced": 0.5217,
+        "l0+gtcrn+enhanced": 0.4783
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1304,
+        "l0+gtcrn": 0.1739,
+        "l0+enhanced": 0.3043,
+        "l0+gtcrn+enhanced": 0.3043
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.4783,
+        "l0+gtcrn": 0.3478,
+        "l0+enhanced": 0.7826,
+        "l0+gtcrn+enhanced": 0.5652
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.087,
+        "l0+gtcrn": 0.2174,
+        "l0+enhanced": 0.2174,
+        "l0+gtcrn+enhanced": 0.4348
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.087,
+        "l0+gtcrn": 0.1304,
+        "l0+enhanced": 0.2174,
+        "l0+gtcrn+enhanced": 0.2609
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.4348,
+        "l0+gtcrn": 0.4783,
+        "l0+enhanced": 0.6957,
+        "l0+gtcrn+enhanced": 0.5652
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.2174,
+        "l0+gtcrn": 0.2609,
+        "l0+enhanced": 0.4783,
+        "l0+gtcrn+enhanced": 0.3478
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1304,
+        "l0+gtcrn": 0.1739,
+        "l0+enhanced": 0.1304,
+        "l0+gtcrn+enhanced": 0.2609
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1304,
+        "l0+gtcrn": 0.087,
+        "l0+enhanced": 0.1304,
+        "l0+gtcrn+enhanced": 0.2174
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1304,
+        "l0+gtcrn": 0.087,
+        "l0+enhanced": 0.1304,
+        "l0+gtcrn+enhanced": 0.2174
+      }
+    },
+    {
+      "file": "16.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "赚钱的速度要快，这真的是一个经济爆发式增长的时代。",
+      "cer": {
+        "l0": 0.1304,
+        "l0+gtcrn": 0.087,
+        "l0+enhanced": 0.1304,
+        "l0+gtcrn+enhanced": 0.2174
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.7273,
+        "l0+gtcrn+enhanced": 0.5909
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.0455,
+        "l0+enhanced": 0.5455,
+        "l0+gtcrn+enhanced": 0.1364
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.4545,
+        "l0+gtcrn+enhanced": 0.1818
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.5909,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.8182,
+        "l0+gtcrn+enhanced": 0.8636
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0909,
+        "l0+gtcrn": 0.0909,
+        "l0+enhanced": 0.5909,
+        "l0+gtcrn+enhanced": 0.2727
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0455,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.5455,
+        "l0+gtcrn+enhanced": 0.1364
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.5909,
+        "l0+gtcrn": 0.4545,
+        "l0+enhanced": 0.6364,
+        "l0+gtcrn+enhanced": 0.7273
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0909,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.5455,
+        "l0+gtcrn+enhanced": 0.4545
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.0455,
+        "l0+enhanced": 0.5909,
+        "l0+gtcrn+enhanced": 0.4091
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.4091,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.7273,
+        "l0+gtcrn+enhanced": 0.5455
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0909,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.5455,
+        "l0+gtcrn+enhanced": 0.4545
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.1364,
+        "l0+enhanced": 0.4545,
+        "l0+gtcrn+enhanced": 0.1818
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.3636,
+        "l0+gtcrn+enhanced": 0.2273
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.3636,
+        "l0+gtcrn+enhanced": 0.2727
+      }
+    },
+    {
+      "file": "2.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "对不起，只有二娃才能让我真正体会作为女人的快乐。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0455,
+        "l0+enhanced": 0.3636,
+        "l0+gtcrn+enhanced": 0.2727
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.1538,
+        "l0+gtcrn": 0.0769,
+        "l0+enhanced": 0.2692,
+        "l0+gtcrn+enhanced": 0.4615
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.1154,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.4231,
+        "l0+gtcrn": 0.2692,
+        "l0+enhanced": 0.6538,
+        "l0+gtcrn+enhanced": 0.6154
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0385,
+        "l0+gtcrn": 0.0769,
+        "l0+enhanced": 0.2308,
+        "l0+gtcrn+enhanced": 0.0385
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0385,
+        "l0+gtcrn+enhanced": 0.0769
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.2308,
+        "l0+gtcrn": 0.3846,
+        "l0+enhanced": 0.5769,
+        "l0+gtcrn+enhanced": 0.5385
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0385,
+        "l0+enhanced": 0.1923,
+        "l0+gtcrn+enhanced": 0.3462
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0769,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0385
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.2308,
+        "l0+gtcrn": 0.1538,
+        "l0+enhanced": 0.4615,
+        "l0+gtcrn+enhanced": 0.3846
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0769,
+        "l0+gtcrn": 0.1923,
+        "l0+enhanced": 0.1923,
+        "l0+gtcrn+enhanced": 0.0385
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.1154,
+        "l0+enhanced": 0.0769,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0385,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "3.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "我想去逛街，欢迎进入直播间，晚上好，那我的名字是怎么说的呢？",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.4231,
+        "l0+gtcrn": 0.2692,
+        "l0+enhanced": 0.5769,
+        "l0+gtcrn+enhanced": 0.6923
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3462,
+        "l0+gtcrn": 0.2308,
+        "l0+enhanced": 0.5385,
+        "l0+gtcrn+enhanced": 0.5
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3077,
+        "l0+gtcrn": 0.3077,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.3462
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.4231,
+        "l0+gtcrn": 0.4231,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.5
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.4615,
+        "l0+gtcrn": 0.2692,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.3462
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3077,
+        "l0+gtcrn": 0.3462,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.3462
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.4231,
+        "l0+gtcrn": 0.3462,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.4231
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.5,
+        "l0+gtcrn": 0.2692,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.2692
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3077,
+        "l0+gtcrn": 0.1923,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.2692
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3846,
+        "l0+gtcrn": 0.3077,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.3462
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.4615,
+        "l0+gtcrn": 0.2692,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.2692
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.2692,
+        "l0+gtcrn": 0.1538,
+        "l0+enhanced": 0.4231,
+        "l0+gtcrn+enhanced": 0.3077
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3077,
+        "l0+gtcrn": 0.2308,
+        "l0+enhanced": 0.4615,
+        "l0+gtcrn+enhanced": 0.1923
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.3462,
+        "l0+gtcrn": 0.2308,
+        "l0+enhanced": 0.3846,
+        "l0+gtcrn+enhanced": 0.1923
+      }
+    },
+    {
+      "file": "4.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "梦见的就是你，不行啊，用四川话根本唱不起来，根本唱不起来呀。",
+      "cer": {
+        "l0": 0.2692,
+        "l0+gtcrn": 0.2308,
+        "l0+enhanced": 0.3846,
+        "l0+gtcrn+enhanced": 0.1923
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.2432,
+        "l0+gtcrn": 0.3514,
+        "l0+enhanced": 0.3243,
+        "l0+gtcrn+enhanced": 0.3784
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1351,
+        "l0+gtcrn": 0.1892,
+        "l0+enhanced": 0.3243,
+        "l0+gtcrn+enhanced": 0.2162
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.0811,
+        "l0+gtcrn": 0.1892,
+        "l0+enhanced": 0.1351,
+        "l0+gtcrn+enhanced": 0.1892
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.2432,
+        "l0+gtcrn": 0.3243,
+        "l0+enhanced": 0.3243,
+        "l0+gtcrn+enhanced": 0.4054
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.0811,
+        "l0+gtcrn": 0.1081,
+        "l0+enhanced": 0.1622,
+        "l0+gtcrn+enhanced": 0.1892
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.0811,
+        "l0+gtcrn": 0.1351,
+        "l0+enhanced": 0.2162,
+        "l0+gtcrn+enhanced": 0.1622
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1892,
+        "l0+gtcrn": 0.4865,
+        "l0+enhanced": 0.2703,
+        "l0+gtcrn+enhanced": 0.4595
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1081,
+        "l0+gtcrn": 0.2973,
+        "l0+enhanced": 0.2162,
+        "l0+gtcrn+enhanced": 0.1892
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1081,
+        "l0+gtcrn": 0.1622,
+        "l0+enhanced": 0.1622,
+        "l0+gtcrn+enhanced": 0.1351
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1892,
+        "l0+gtcrn": 0.2973,
+        "l0+enhanced": 0.2703,
+        "l0+gtcrn+enhanced": 0.4054
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1081,
+        "l0+gtcrn": 0.1622,
+        "l0+enhanced": 0.1892,
+        "l0+gtcrn+enhanced": 0.2162
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.1081,
+        "l0+gtcrn": 0.1351,
+        "l0+enhanced": 0.1892,
+        "l0+gtcrn+enhanced": 0.1351
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.0811,
+        "l0+gtcrn": 0.0811,
+        "l0+enhanced": 0.0811,
+        "l0+gtcrn+enhanced": 0.1081
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.0811,
+        "l0+gtcrn": 0.0811,
+        "l0+enhanced": 0.0811,
+        "l0+gtcrn+enhanced": 0.1351
+      }
+    },
+    {
+      "file": "5.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "就临走那天挑那个飘了一下，嗨呀，弟弟灵魂儿就飞上九霄云，就飘这一下魂都飞了，对不对？",
+      "cer": {
+        "l0": 0.0811,
+        "l0+gtcrn": 0.0811,
+        "l0+enhanced": 0.0811,
+        "l0+gtcrn+enhanced": 0.1351
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.1176,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.1471,
+        "l0+gtcrn+enhanced": 0.2059
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0294,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0882,
+        "l0+gtcrn+enhanced": 0.1471
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0882,
+        "l0+gtcrn+enhanced": 0.1176
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.1176,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.1176,
+        "l0+gtcrn+enhanced": 0.1176
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0882,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.1176
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0882,
+        "l0+gtcrn+enhanced": 0.1176
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.1176
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.1471,
+        "l0+gtcrn": 0.1471,
+        "l0+enhanced": 0.1765,
+        "l0+gtcrn+enhanced": 0.1765
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.1176,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "6.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "是不是给人感觉或者是青花亮色的，然后说话是很平和的，眼神是不慌乱的，不闪的。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0476,
+        "l0+gtcrn+enhanced": 0.0952
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0952
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0952
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0952,
+        "l0+enhanced": 0.0952,
+        "l0+gtcrn+enhanced": 0.1429
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0476,
+        "l0+gtcrn+enhanced": 0.1905
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.2381
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0952,
+        "l0+gtcrn+enhanced": 0.1905
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.1905
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.1905
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "7.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "他坐在椅子上，挺直起腰杆，脸上展现出灿烂的笑容。",
+      "cer": {
+        "l0": 0.0,
+        "l0+gtcrn": 0.0,
+        "l0+enhanced": 0.0,
+        "l0+gtcrn+enhanced": 0.0
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.3636,
+        "l0+gtcrn": 0.2727,
+        "l0+enhanced": 0.4091,
+        "l0+gtcrn+enhanced": 0.5
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.2727,
+        "l0+gtcrn": 0.3182,
+        "l0+enhanced": 0.1818,
+        "l0+gtcrn+enhanced": 0.3182
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1818,
+        "l0+gtcrn": 0.3182,
+        "l0+enhanced": 0.2273,
+        "l0+gtcrn+enhanced": 0.2273
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.4091,
+        "l0+gtcrn": 0.3636,
+        "l0+enhanced": 0.3636,
+        "l0+gtcrn+enhanced": 0.3636
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.2727,
+        "l0+gtcrn": 0.2727,
+        "l0+enhanced": 0.2727,
+        "l0+gtcrn+enhanced": 0.3182
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1818,
+        "l0+gtcrn": 0.2727,
+        "l0+enhanced": 0.2273,
+        "l0+gtcrn+enhanced": 0.1818
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.2727,
+        "l0+gtcrn": 0.3636,
+        "l0+enhanced": 0.1818,
+        "l0+gtcrn+enhanced": 0.3636
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1818,
+        "l0+gtcrn": 0.3182,
+        "l0+enhanced": 0.1364,
+        "l0+gtcrn+enhanced": 0.2727
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1818,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.1364,
+        "l0+gtcrn+enhanced": 0.1818
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.2273,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.2273,
+        "l0+gtcrn+enhanced": 0.4091
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.2273,
+        "l0+enhanced": 0.1818,
+        "l0+gtcrn+enhanced": 0.2727
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.2727,
+        "l0+enhanced": 0.2273,
+        "l0+gtcrn+enhanced": 0.3182
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.1818,
+        "l0+enhanced": 0.2273,
+        "l0+gtcrn+enhanced": 0.2273
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.1818,
+        "l0+enhanced": 0.2273,
+        "l0+gtcrn+enhanced": 0.2273
+      }
+    },
+    {
+      "file": "8.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "唤起陆游无限的感慨，使他更加痛恨官场的倾轧污浊。",
+      "cer": {
+        "l0": 0.1364,
+        "l0+gtcrn": 0.1818,
+        "l0+enhanced": 0.1818,
+        "l0+gtcrn+enhanced": 0.1818
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "babble",
+      "snr": 5.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0294,
+        "l0+enhanced": 0.1471,
+        "l0+gtcrn+enhanced": 0.1471
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "babble",
+      "snr": 10.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.1765,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "babble",
+      "snr": 15.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.1471,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "factory1",
+      "snr": 5.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.1176,
+        "l0+gtcrn+enhanced": 0.1176
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "factory1",
+      "snr": 10.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.1176,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "factory1",
+      "snr": 15.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "white",
+      "snr": 5.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0882,
+        "l0+gtcrn+enhanced": 0.1471
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "white",
+      "snr": 10.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0294,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "white",
+      "snr": 15.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0294,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "pink",
+      "snr": 5.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0882,
+        "l0+enhanced": 0.0882,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "pink",
+      "snr": 10.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.1176,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0882
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "pink",
+      "snr": 15.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0294
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "volvo",
+      "snr": 5.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "volvo",
+      "snr": 10.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0882,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    },
+    {
+      "file": "9.wav",
+      "noise": "volvo",
+      "snr": 15.0,
+      "ref": "看面貌约五十左右，却自称活了两百多岁，在清顺治时出家当过和尚，还有度牒为证。",
+      "cer": {
+        "l0": 0.0588,
+        "l0+gtcrn": 0.0588,
+        "l0+enhanced": 0.0588,
+        "l0+gtcrn+enhanced": 0.0588
+      }
+    }
+  ]
+}
