@@ -27,7 +27,7 @@ class RoutingResult:
 
 class AudioRouter:
     def __init__(self, default_model: str = "auto",
-                 snr_threshold: float = 15.0,
+                 snr_threshold: float = 10.0,
                  snr_analysis_enabled: bool = True):
         # default_model 首位（技术设计 §3.8.1）
         if default_model not in VALID_MODELS:

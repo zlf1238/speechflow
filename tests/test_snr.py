@@ -1,6 +1,5 @@
 """estimate_snr_db 修复后测试：低分位数噪声基底"""
 import numpy as np
-import pytest
 
 from asr.preprocess import estimate_snr_db
 
@@ -48,5 +47,5 @@ def test_int16_input_handled():
 
 
 def test_short_input_no_crash():
-    """<20ms 短输入不崩溃，按高 SNR 处理"""
-    assert estimate_snr_db(np.zeros(100, dtype=np.int16), 16000) == 40.0
+    """<20ms 短输入不崩溃，按高 SNR 处理（与空输入一致返回 inf）"""
+    assert estimate_snr_db(np.zeros(100, dtype=np.int16), 16000) == float("inf")

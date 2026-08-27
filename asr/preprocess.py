@@ -44,13 +44,11 @@ def estimate_snr_db(pcm: np.ndarray, sr: int) -> float:
     if len(pcm) == 0:
         return float("inf")
     x = pcm.astype(np.float32)
-    if x.dtype == np.float32 and (abs(x.max()) <= 1.0 if x.size else True):
-        pass  # 已是 [-1,1]
-    else:
-        x = x / 32768.0
+    if x.size and abs(x.max()) > 1.0:
+        x = x / 32768.0  # 按幅值判断归一状态（int16 原始 PCM 归一化到 [-1,1]）
     frame_len = max(int(0.02 * sr), 1)          # 20ms 帧
     if len(x) < frame_len:
-        return 40.0  # 短输入无噪声基底可估计，按高 SNR 处理（与防病态一致）
+        return float("inf")  # 短输入无噪声基底可估计，按高 SNR 处理（与空输入一致）
     n_frames = max(len(x) // frame_len, 1)
     frames = x[: n_frames * frame_len].reshape(n_frames, frame_len)
     frame_rms = np.sqrt(np.mean(frames ** 2, axis=1) + 1e-9)
