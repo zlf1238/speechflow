@@ -175,10 +175,11 @@ class WakeFlowListener:
             model_dir = cfg_asr.get("model_dir", "models/paraformer-zh")
             denoiser_model = cfg_asr.get("denoiser_model")
             punct_model_path = cfg_asr.get("punctuation_model")
+            denoise_enabled = cfg_asr.get("denoise_enabled", False)   # 2026-08：GTCRN 降噪默认关闭
             ar = self.config.get("sherpa", {}).get("audio_router", {})
             router = AudioRouter(
                 default_model=ar.get("default_model", "auto"),      # 裁决 B（加注落实）
-                snr_threshold=ar.get("snr_threshold", 15.0),
+                snr_threshold=ar.get("snr_threshold", 10.0),
                 snr_analysis_enabled=ar.get("snr_analysis_enabled", True),
             )
             self._audio_processor = AudioProcessor(
@@ -186,6 +187,7 @@ class WakeFlowListener:
                 denoiser_model=denoiser_model,
                 punct_model_path=punct_model_path,
                 router=router,          # 传给 AP 供 transcribe_bytes 决策（任务 11 使用）
+                denoise_enabled=denoise_enabled,
             )
             self._router = router
             logger.info("AudioProcessor + AudioRouter 初始化成功")
