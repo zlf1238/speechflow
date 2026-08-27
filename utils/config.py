@@ -45,7 +45,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         },
         "audio_router": {
             # REQ-2.9 路由配置：default_model=auto/standard/enhanced；
-            # snr_threshold 低于则视为噪声环境（走增强级）。
+            # snr_threshold 低于则 auto 模式启用 GTCRN 降噪（不再走增强级）。
             "default_model": "auto",
             "snr_threshold": 10,
             "snr_analysis_enabled": True,
