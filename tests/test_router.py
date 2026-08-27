@@ -26,19 +26,39 @@ def test_file_enhanced_forced():
     assert r.model_applied == "enhanced"
 
 
-def test_file_auto_low_snr_chooses_enhanced(monkeypatch):
-    router = AudioRouter(snr_threshold=15.0)
-    # SNR 分析返回低值（高噪声）→ 增强链路
+def test_file_auto_low_snr_enables_denoise_not_enhanced(monkeypatch):
+    """auto 低 SNR → 启用 GTCRN（denoise=True），不启用增强级（enhanced=False）"""
+    router = AudioRouter(snr_threshold=10.0)
     monkeypatch.setattr("asr.router.estimate_snr_db", lambda pcm, sr: 5.0)
     r = router.route(source="file", model="auto", pcm=np.zeros(1600, dtype=np.int16))
-    assert r.enhanced is True
+    assert r.denoise is True
+    assert r.enhanced is False
+    assert r.model_applied == "standard"
 
 
-def test_file_auto_high_snr_chooses_standard(monkeypatch):
-    router = AudioRouter(snr_threshold=15.0)
+def test_file_auto_high_snr_no_denoise(monkeypatch):
+    """auto 高 SNR → 不降噪（denoise=None，走 AP 默认）"""
+    router = AudioRouter(snr_threshold=10.0)
     monkeypatch.setattr("asr.router.estimate_snr_db", lambda pcm, sr: 25.0)
     r = router.route(source="file", model="auto", pcm=np.zeros(1600, dtype=np.int16))
+    assert r.denoise is None
     assert r.enhanced is False
+
+
+def test_file_standard_denoise_none():
+    router = AudioRouter()
+    r = router.route(source="file", model="standard")
+    assert r.denoise is None
+    assert r.enhanced is False
+
+
+def test_file_enhanced_denoise_none_enhanced_true():
+    """enhanced 链路的降噪由 AudioProcessor 强制，router 只标记 enhanced"""
+    router = AudioRouter()
+    r = router.route(source="file", model="enhanced")
+    assert r.denoise is None
+    assert r.enhanced is True
+    assert r.model_applied == "enhanced"
 
 
 def test_invalid_model_falls_back_to_default_auto(monkeypatch):

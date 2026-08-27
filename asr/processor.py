@@ -245,11 +245,12 @@ class AudioProcessor:
             pcm, sr = _decode_audio(raw)
             if self._router is not None:
                 r = self._router.route(source="file", model=model, pcm=pcm)
-                enhanced, model_applied = r.enhanced, r.model_applied
+                enhanced, model_applied, denoise = r.enhanced, r.model_applied, r.denoise
             else:
                 # 无 ROUTER 时回退直判（与任务 2 相同）
                 enhanced = (model == "enhanced")
                 model_applied = "enhanced" if enhanced else "standard"
+                denoise = None
             # §3.8.2 互斥防御：preprocess=none（跳过标准化）与 model=enhanced 互斥——
             # 增强级输入须为标准化后 16kHz float32 单声道；直调 transcribe_bytes 绕过
             # web 校验时在此兜底降级为 standard（normalize=False 输入不满足增强级契约）
@@ -258,7 +259,8 @@ class AudioProcessor:
                 enhanced = False
                 model_applied = "standard"
             result = self.transcribe(pcm, sr, enhanced=enhanced,
-                                     normalize=(preprocess != "none"))
+                                     normalize=(preprocess != "none"),
+                                     denoise=denoise)
             result["model_applied"] = model_applied
             if keep:
                 from asr.uploads import save_upload
